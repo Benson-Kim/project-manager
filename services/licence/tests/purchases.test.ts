@@ -371,12 +371,267 @@ describe("the buy page", () => {
     expect((await get("/buy")).status).toBe(404);
     expect(await deliver("transaction.completed", perpetual())).toBe(404);
   });
+});
 
-  it("refuses to start half set up, or with a token for the other environment", async () => {
-    env.PADDLE_API_KEY = undefined;
-    await expect(get("/buy")).rejects.toThrow("PADDLE_API_KEY");
-    env.PADDLE_API_KEY = "pdl_sdbx_apikey_test";
-    env.PADDLE_CLIENT_TOKEN = "live_client";
-    await expect(get("/buy")).rejects.toThrow("PADDLE_CLIENT_TOKEN");
+const admin = (path: string, body: unknown) =>
+  post(path, body, { authorization: `Bearer ${ADMIN}` });
+
+async function handLicence() {
+  const { code } = (await admin("/v1/admin/issue", { kind: "full" })).body as { code: string };
+  const licence = await redeem(code);
+  return { code, licenceId: String(licence?.licenceId), pop: String(licence?.pop) };
+}
+
+async function checkInStatus({ licenceId, pop }: { licenceId: string; pop: string }) {
+  const nonce = "n".repeat(24);
+  const canonical = `checkin:${licenceId}:${machine("a")}:${nonce}:0`;
+  const proof = createHmac("sha256", pop).update(canonical).digest("base64url");
+  const body = { licenceId, machineHash: machine("a"), nonce, usedMs: 0, proof };
+  return (await post("/v1/checkin", body)).status;
+}
+
+const listed = async () =>
+  (await admin("/v1/admin/testers", {})).body as { warnings: string[]; trial: unknown };
+
+describe("changing a licence to a trial", () => {
+  it("is refused for a bought licence, whatever the request confirms", async () => {
+    await deliver("transaction.completed", perpetual());
+    const code = codesIn(mails[0]?.text ?? "")[0]!;
+    const licenceId = String((await redeem(code))?.licenceId);
+    const change = { licenceId, kind: "trial", confirm: licenceId };
+    expect(await admin("/v1/admin/convert", change)).toEqual({
+      status: 409,
+      body: { error: "not_convertible" },
+    });
+    expect(await redeem(code)).toMatchObject({ kind: "full", expiresAt: null });
+  });
+
+  it("records the new kind for a licence issued by hand", async () => {
+    const { licenceId } = await handLicence();
+    const change = { licenceId, kind: "trial", confirm: licenceId };
+    expect((await admin("/v1/admin/convert", change)).status).toBe(200);
+    const { results } = await env.DB.prepare(
+      "SELECT detail FROM admin_event WHERE action = '/v1/admin/convert'",
+    ).all<{ detail: string }>();
+    expect(results.map((r) => JSON.parse(r.detail))).toEqual([{ licenceId, kind: "trial" }]);
+  });
+});
+
+describe("a setting the owner got wrong", () => {
+  const set = (name: string, value: string | undefined) =>
+    void ((env as unknown as Record<string, unknown>)[name] = value);
+  const send = (path: string, init?: RequestInit) =>
+    fetchHandler(new Request(`https://licence.test${path}`, init), env);
+
+  it.each([
+    ["PADDLE_API_KEY", undefined],
+    ["PADDLE_CLIENT_TOKEN", "live_client"],
+    ["PADDLE_PRICES", "pdl_pasted_in_the_wrong_place"],
+    ["PADDLE_PRICES", '{"monthly":[]}'],
+    ["PADDLE_PRICES", '{"pdl_pasted_as_a_plan":"x"}'],
+    ["PADDLE_ENVIRONMENT", "Live"],
+  ])("in %s switches off selling only", async (name, value) => {
+    set(name, value);
+    expect(await checkInStatus(await handLicence())).toBe(200);
+    expect((await send("/buy")).status).toBe(503);
+    expect((await send("/buy.js")).status).toBe(503);
+    expect(await deliver("transaction.completed", perpetual())).toBe(503);
+    const health = await send("/health");
+    expect(health.status).toBe(200);
+    expect(await health.json()).toEqual({ status: "ok", selling: "unavailable" });
+    const resend = await send("/v1/admin/purchase/resend", {
+      method: "POST",
+      headers: { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" },
+      body: JSON.stringify({ purchaseId: TXN }),
+    });
+    expect(resend.status).toBe(503);
+    const { warnings } = await listed();
+    expect(warnings).toContainEqual(expect.stringMatching(`^Selling is off: .*${name}`));
+    expect(JSON.stringify(warnings)).not.toContain("pdl_pasted");
+    expect(mails).toHaveLength(0);
+  });
+
+  it("in the trial length leaves the usual trial and the check-ins", async () => {
+    env.TRIAL_HOURS = "eight";
+    expect(await checkInStatus(await handLicence())).toBe(200);
+    const { trial, warnings } = await listed();
+    expect(trial).toEqual({ lengthMs: 14 * DAY, usageLimitMs: 112 * 60 * 60 * 1000 });
+    expect(warnings).toContainEqual(expect.stringContaining("TRIAL_HOURS"));
+  });
+
+  it.each([
+    [undefined, true],
+    ["too-short", true],
+    ["p".repeat(43), false],
+  ])("check-ins work with PROOF_KEY %j, and the owner is told if unused", async (value, told) => {
+    set("PROOF_KEY", value);
+    expect(await checkInStatus(await handLicence())).toBe(200);
+    expect((await listed()).warnings.some((w) => w.startsWith("PROOF_KEY"))).toBe(told);
+  });
+
+  it("in a retired signing key is reported and stops nothing", async () => {
+    set("RETIRED_SIGNING_KEYS_PKCS8", "not-a-key");
+    expect(await checkInStatus(await handLicence())).toBe(200);
+    expect((await listed()).warnings).toContainEqual(
+      expect.stringContaining("RETIRED_SIGNING_KEYS_PKCS8"),
+    );
+  });
+});
+
+describe("a price that has changed", () => {
+  const NEW = ident("pri", "n");
+  const ELSEWHERE = ident("pri", "z");
+  const item = (priceId: string, quantity: number) => ({ price: { id: priceId }, quantity });
+  const end = (days: number) => NOW + days * DAY;
+  const renewed = { current_billing_period: { starts_at: at(30 * DAY), ends_at: at(60 * DAY) } };
+
+  /** A new worker on the same database, as after the owner edits PADDLE_PRICES. */
+  async function relist(prices: Record<string, string | string[]>) {
+    env.PADDLE_PRICES = JSON.stringify(prices);
+    vi.resetModules();
+    fetchHandler = (await import("../src/worker")).default.fetch;
+  }
+  const dropMonthly = () => relist({ ...PRICES, monthly: NEW });
+
+  async function subscribe(quantity: number) {
+    subscription = activeSubscription(quantity);
+    await deliver("transaction.completed", payment);
+    return codesIn(mails[0]?.text ?? "");
+  }
+
+  function change(items: unknown[], updated = 1000, changes: Record<string, unknown> = {}) {
+    subscription = activeSubscription(0, { items, updated_at: at(updated), ...changes });
+    return deliver("subscription.updated", { id: SUB });
+  }
+
+  async function ends(codes: string[]) {
+    const dates: unknown[] = [];
+    for (const [index, code] of codes.entries()) {
+      dates.push((await redeem(code, "abcdef"[index]))?.expiresAt);
+    }
+    return dates;
+  }
+
+  const unlisted = () =>
+    vi
+      .mocked(console.log)
+      .mock.calls.map(([line]) => JSON.parse(String(line)) as { event: string; prices?: string })
+      .filter((entry) => entry.event === "paddle_unlisted_price")
+      .map((entry) => entry.prices);
+
+  it("is honoured in full while its earlier ID stays listed, and is not sold", async () => {
+    await relist({ ...PRICES, monthly: [NEW, PRICES.monthly] });
+    const codes = await subscribe(2);
+    await change([item(PRICES.monthly, 3)]);
+    expect(codesIn(mails[1]?.text ?? "")).toHaveLength(1);
+    await change([item(PRICES.monthly, 1)], 2000);
+    expect(await ends(codes)).toEqual([end(37), NOW + 2000]);
+    expect(unlisted()).toEqual([]);
+    const page = await fetchHandler(new Request("https://licence.test/buy"), env);
+    const html = await page.text();
+    expect(html).toContain(NEW);
+    expect(html).not.toContain(PRICES.monthly);
+  });
+
+  it("keeps every PC and still renews them when its ID is left out, and says so", async () => {
+    const codes = await subscribe(2);
+    await dropMonthly();
+    expect(await change([item(PRICES.monthly, 2)], 1000, renewed)).toBe(200);
+    expect(await ends(codes)).toEqual([end(67), end(67)]);
+    expect(unlisted()).toEqual([PRICES.monthly]);
+  });
+
+  it.each([
+    ["canceled", { status: "canceled", canceled_at: at(33 * DAY) }, end(33)],
+    ["paused", { status: "paused", paused_at: at(20 * DAY) }, end(20)],
+  ])("still stops when %s", async (_, changes, stops) => {
+    const codes = await subscribe(2);
+    await dropMonthly();
+    await change([item(PRICES.monthly, 2)], 1000, changes);
+    expect(await ends(codes)).toEqual([stops, stops]);
+  });
+
+  it.each([
+    ["moved to another product", [item(ELSEWHERE, 1)]],
+    ["part known and part not", [item(NEW, 1), item(PRICES.monthly, 1)]],
+    ["without items", []],
+  ])("takes no PC away from a subscription %s", async (_, items) => {
+    const codes = await subscribe(3);
+    await dropMonthly();
+    await change(items);
+    expect(await ends(codes)).toEqual([end(37), end(37), end(37)]);
+  });
+
+  it("adds the PCs a known price adds beside an unknown one", async () => {
+    await subscribe(2);
+    await dropMonthly();
+    await change([item(NEW, 3), item(PRICES.monthly, 1)]);
+    expect(codesIn(mails[1]?.text ?? "")).toHaveLength(1);
+  });
+
+  it("removes PCs once the subscription is wholly on a known price", async () => {
+    const codes = await subscribe(2);
+    await dropMonthly();
+    await change([item(NEW, 1)]);
+    expect(await ends(codes)).toEqual([end(37), NOW + 1000]);
+  });
+
+  it("gives a first payment on an unlisted price nothing, and says so", async () => {
+    await dropMonthly();
+    subscription = activeSubscription(1);
+    expect(await deliver("transaction.completed", payment)).toBe(200);
+    expect(mails).toHaveLength(0);
+    expect(unlisted()).toEqual([PRICES.monthly]);
+  });
+
+  it.each([
+    ["subscription", "monthly", payment],
+    ["one-off purchase", "perpetual", perpetual()],
+  ])("mails a first %s once its ID is added and the payment is replayed", async (_, plan, paid) => {
+    await relist({ ...PRICES, [plan]: NEW });
+    subscription = activeSubscription(1);
+    await deliver("transaction.completed", paid);
+    expect(mails).toHaveLength(0);
+    await relist(PRICES);
+    expect(await deliver("transaction.completed", paid)).toBe(200);
+    expect(codesIn(mails[0]?.text ?? "")).toHaveLength(1);
+  });
+
+  it("is unmoved by repeats and by a state older than the one it has", async () => {
+    const codes = await subscribe(3);
+    await dropMonthly();
+    await change([item(PRICES.monthly, 3)], 2000);
+    await change([item(PRICES.monthly, 3)], 2000);
+    await change([item(NEW, 1)], 1000);
+    expect(await ends(codes)).toEqual([end(37), end(37), end(37)]);
+  });
+
+  it("still mails a one-off purchase whose first mail failed", async () => {
+    mailFails = true;
+    expect(await deliver("transaction.completed", perpetual(2))).toBe(500);
+    mailFails = false;
+    await relist({ ...PRICES, perpetual: NEW });
+    expect(await deliver("transaction.completed", perpetual(2))).toBe(200);
+    expect(codesIn(mails[0]?.text ?? "")).toHaveLength(2);
+  });
+
+  it("takes no code back when a one-off payment is repeated and only partly known", async () => {
+    await relist({ ...PRICES, perpetual: [PRICES.perpetual, NEW] });
+    const both = { ...perpetual(), items: [item(PRICES.perpetual, 2), item(NEW, 1)] };
+    await deliver("transaction.completed", both);
+    const codes = codesIn(mails[0]?.text ?? "");
+    await relist({ ...PRICES, perpetual: NEW });
+    await deliver("transaction.completed", both);
+    expect(await ends(codes)).toEqual([null, null, null]);
+  });
+
+  it("does not stop a one-off purchase being mailed again or refunded", async () => {
+    await deliver("transaction.completed", perpetual(2));
+    const codes = codesIn(mails[0]?.text ?? "");
+    await relist({ ...PRICES, perpetual: NEW });
+    expect((await admin("/v1/admin/purchase/resend", { purchaseId: TXN })).status).toBe(200);
+    expect(mails[1]?.text).toBe(mails[0]?.text);
+    await deliver("adjustment.updated", refund, at(DAY));
+    expect(await ends(codes)).toEqual([end(1), end(1)]);
   });
 });

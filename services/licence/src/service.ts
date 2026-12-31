@@ -5,7 +5,6 @@ import {
   sameSecret,
   sha256Hex,
   signDocument,
-  toBase64Url,
   type SignedDocument,
   type Signer,
 } from "./crypto";
@@ -22,6 +21,7 @@ import type {
   Mailer,
   TesterSummary,
 } from "./ports";
+import { proofKeys, type ProofKey } from "./proof";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -62,8 +62,6 @@ const LIMITS = {
   feedbackPerClient: { max: 60, window: DAY },
 } as const;
 
-const encoder = new TextEncoder();
-
 export type ServiceError =
   | "invalid_code"
   | "trial_used"
@@ -86,6 +84,8 @@ export interface ServiceDeps {
   mailTimeoutMs?: number;
   /** Left out, a trial is 14 days and 112 hours of use. */
   trial?: TrialTerms;
+  /** Left out, proof keys come from the signer and end when it is changed. */
+  proofKeys?: [ProofKey, ...ProofKey[]];
 }
 
 export function normaliseEmail(email: string): string {
@@ -97,7 +97,11 @@ export function hashEmail(email: string): Promise<string> {
 }
 
 export class LicenceService {
-  constructor(private readonly deps: ServiceDeps) {}
+  private readonly proofKeys: [ProofKey, ...ProofKey[]];
+
+  constructor(private readonly deps: ServiceDeps) {
+    this.proofKeys = deps.proofKeys ?? proofKeys(deps.signer);
+  }
 
   get trial(): TrialTerms {
     return this.deps.trial ?? DEFAULT_TRIAL;
@@ -357,6 +361,10 @@ export class LicenceService {
     ) {
       return fail("not_convertible");
     }
+    // A bought licence has no end date either, and would stop working when the trial ran out.
+    if (kind === "trial" && (await this.deps.store.purchaseOf(licenceId)) !== null) {
+      return fail("not_convertible");
+    }
     const now = this.now();
     const terms =
       kind === "trial"
@@ -410,19 +418,17 @@ export class LicenceService {
     return record && record.machineHash === machineHash ? record : null;
   }
 
-  private async popKey(record: Pick<LicenceRecord, "licenceId" | "machineHash">): Promise<string> {
-    const raw = encoder.encode(`modulus-pop:${record.licenceId}:${record.machineHash ?? ""}`);
-    return toBase64Url(await this.deps.signer.sign(raw));
-  }
-
   private async verifyProof(
     record: LicenceRecord,
     canonical: string,
     proof: string,
   ): Promise<boolean> {
     if (!proof) return false;
-    const expected = await hmacSha256Base64Url(await this.popKey(record), canonical);
-    return sameSecret(proof, expected);
+    for (const key of this.proofKeys) {
+      const expected = await hmacSha256Base64Url(await key(record), canonical);
+      if (await sameSecret(proof, expected)) return true;
+    }
+    return false;
   }
 
   private usageLimit({ usedMs, beforeTrialMs }: LicenceUsage): number {
@@ -444,7 +450,7 @@ export class LicenceService {
         record.kind === "trial"
           ? this.usageLimit(await this.deps.store.getUsage(record.licenceId))
           : null,
-      pop: await this.popKey(record),
+      pop: await this.proofKeys[0](record),
     });
   }
 

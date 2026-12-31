@@ -216,6 +216,40 @@ describe("D1Store against SQLite schema", () => {
     expect(() => db.exec("DELETE FROM licence_event")).toThrow("append only");
   });
 
+  it("is not healthy while a migration is missing", async () => {
+    const { db, store } = setup();
+    await expect(store.ping()).resolves.toBeUndefined();
+    db.exec("DROP TABLE licence_event");
+    await expect(store.ping()).rejects.toThrow("licence_event");
+  });
+
+  it.each(["trial_claim", "admin_event"])("is not healthy without %s", async (table) => {
+    const { db, store } = setup();
+    db.exec(`DROP TABLE ${table}`);
+    await expect(store.ping()).rejects.toThrow(table);
+  });
+
+  it("keeps the newer state of a purchase when an older one arrives late", async () => {
+    const { store } = setup();
+    const newer = {
+      sourceId: "sub_1",
+      kind: "subscription" as const,
+      customerId: "ctm_1",
+      quantity: 3,
+      expiresAt: 9_000,
+      stateAt: 2_000,
+    };
+    const seats = [0, 1, 2].map((n) => ({ licenceId: `seat-${n}`, redeemCodeHash: `hash-${n}` }));
+    await store.applyPurchase(newer, seats, false);
+    await store.applyPurchase(
+      { ...newer, quantity: 1, expiresAt: 5_000, stateAt: 1_000 },
+      seats.slice(0, 1),
+      false,
+    );
+    expect(await store.getPurchase("sub_1")).toMatchObject({ quantity: 3, expiresAt: 9_000 });
+    expect((await store.getLicence("seat-2"))?.expiresAt).toBe(9_000);
+  });
+
   it("does not activate a code when its history cannot be written", async () => {
     const { db, store } = setup();
     await store.saveLicence({

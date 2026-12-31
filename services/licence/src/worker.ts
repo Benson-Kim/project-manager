@@ -1,11 +1,12 @@
 import { adminHtml, adminStyle } from "./admin-page";
 import { adminScript } from "./admin-script";
 import { buyHtml, buyScript } from "./buy-page";
-import { ed25519Signer, fromBase64Url } from "./crypto";
+import { ed25519Signer, fromBase64Url, type Signer } from "./crypto";
 import { D1Store, type D1Like } from "./d1-store";
 import { createHandler, type HandlerDeps } from "./handler";
-import { paddleApi, parsePrices } from "./paddle";
+import { paddleApi, parsePrices, pricesOnSale } from "./paddle";
 import type { Mailer, PurchaseMailer } from "./ports";
+import { MIN_PROOF_KEY, proofKeys } from "./proof";
 import { PurchaseService } from "./purchases";
 import { CODE_LIFETIME, DEFAULT_TRIAL, LicenceService, type TrialTerms } from "./service";
 
@@ -27,6 +28,10 @@ export interface Env {
   PURCHASE_CODE_KEY?: string;
   TRIAL_DAYS?: string;
   TRIAL_HOURS?: string;
+  /** Never changed once set: PCs prove their licences with keys made from it. */
+  PROOF_KEY?: string;
+  /** Earlier signing keys, comma separated, whose proofs are still accepted. */
+  RETIRED_SIGNING_KEYS_PKCS8?: string;
 }
 
 type Handler = (request: Request) => Promise<Response>;
@@ -80,7 +85,7 @@ export function httpMailer(env: Env): Mailer & PurchaseMailer {
 
 const asScript = (run: () => void) => `{const __name=(f)=>f;(${run.toString()})();}`;
 
-/** Selling is off until it is set up; half a setup is an error, not a quiet "off". */
+/** Selling is off until it is set up; half a setup is an error, which `build` reports. */
 export function paddleSetup(env: Env, mailer: PurchaseMailer): HandlerDeps["paddle"] {
   const environment = env.PADDLE_ENVIRONMENT;
   if (!environment) return undefined;
@@ -108,7 +113,7 @@ export function paddleSetup(env: Env, mailer: PurchaseMailer): HandlerDeps["padd
     }),
     webhookSecret: need(env.PADDLE_WEBHOOK_SECRET, "PADDLE_WEBHOOK_SECRET"),
     buyPage: {
-      html: buyHtml({ environment, clientToken, prices }),
+      html: buyHtml({ environment, clientToken, prices: pricesOnSale(prices) }),
       script: asScript(buyScript),
     },
   };
@@ -136,15 +141,62 @@ export function trialTerms(env: Pick<Env, "TRIAL_DAYS" | "TRIAL_HOURS">): TrialT
   };
 }
 
+function proofSecret(env: Env, warnings: string[]): string | undefined {
+  const value = env.PROOF_KEY ?? "";
+  if (value.length >= MIN_PROOF_KEY) return value;
+  warnings.push(
+    value
+      ? `PROOF_KEY is shorter than ${MIN_PROOF_KEY} characters and is not used.`
+      : "PROOF_KEY is not set: changing the signing key would stop check-ins.",
+  );
+  return undefined;
+}
+
+async function retiredSigners(env: Env, warnings: string[]): Promise<Signer[]> {
+  const keys = (env.RETIRED_SIGNING_KEYS_PKCS8 ?? "").split(",").map((key) => key.trim());
+  const signers = await Promise.all(
+    keys.filter(Boolean).map(async (key) => {
+      try {
+        return await ed25519Signer("retired", fromBase64Url(key));
+      } catch {
+        warnings.push("A key in RETIRED_SIGNING_KEYS_PKCS8 cannot be read.");
+        return null;
+      }
+    }),
+  );
+  return signers.filter((signer) => signer !== null);
+}
+
+/** A broken optional setting switches off only what it configures: check-ins must go on. */
+function optional<T>(read: () => T, fallback: T, effect: string, warnings: string[]): T {
+  try {
+    return read();
+  } catch (error) {
+    warnings.push(`${effect}: ${error instanceof Error ? error.message : "bad setting"}.`);
+    return fallback;
+  }
+}
+
 async function build(env: Env): Promise<Handler> {
+  const warnings: string[] = [];
   const signer = await ed25519Signer(env.SIGNING_KID, fromBase64Url(env.SIGNING_KEY_PKCS8));
   const mailer = httpMailer(env);
+  const keys = proofKeys(signer, proofSecret(env, warnings), await retiredSigners(env, warnings));
+  const trial = optional(
+    () => trialTerms(env),
+    DEFAULT_TRIAL,
+    "Trials have the usual 14 days and 112 hours",
+    warnings,
+  );
+  const paddle = optional(() => paddleSetup(env, mailer), undefined, "Selling is off", warnings);
+  for (const detail of warnings) console.log(JSON.stringify({ event: "bad_setting", detail }));
   const service = new LicenceService({
     store: new D1Store(env.DB),
     mailer,
     clock: { now: () => Date.now() },
     signer,
-    trial: trialTerms(env),
+    trial,
+    proofKeys: keys,
   });
   return createHandler({
     service,
@@ -153,7 +205,9 @@ async function build(env: Env): Promise<Handler> {
     strictClientIp: env.STRICT_CF_IP === "1" || env.STRICT_CF_IP === "true",
     log: (event) => console.log(JSON.stringify(event)),
     adminPage: { html: adminHtml, style: adminStyle, script: asScript(adminScript) },
-    paddle: paddleSetup(env, mailer),
+    paddle,
+    sellingBroken: Boolean(env.PADDLE_ENVIRONMENT) && !paddle,
+    warnings,
   });
 }
 

@@ -11,15 +11,29 @@ const call = <T = Reply>(channel: string, input?: unknown): Promise<T> =>
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const say = (text: string) => (byId("message").textContent = text);
 const value = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
+/** A code copied out of an email often brings spaces or a line break with it. */
+const code = (data: FormData) => String(data.get("code") ?? "").replace(/\s+/g, "");
 
 async function refresh(): Promise<void> {
   const view = await call<LicenceView | Reply>(LICENCE_CHANNELS.state);
   if (!("status" in view)) return void say(reasonText("failed"));
   byId("status").textContent = statusText(view);
   const paid = view.kind === "full";
-  byId("reconnect").hidden = !(view.status === "reconnect" || (paid && view.status === "expired"));
+  const focused = document.activeElement;
+  byId("reconnect").hidden = !(view.status === "reconnect" || view.status === "expired");
   byId("buy").hidden = !view.canBuy || (paid && view.status === "active");
   byId("start").hidden = view.kind !== null;
+  if (focused?.closest("[hidden]")) byId("status").focus();
+}
+
+/** Ignores a second press, without `disabled`, which would drop the keyboard focus from the button. */
+function unlessBusy(button: Element | null, run: () => Promise<void>): void {
+  if (button?.getAttribute("aria-disabled") === "true") return;
+  button?.setAttribute("aria-disabled", "true");
+  say("");
+  run()
+    .catch(() => say(reasonText("failed")))
+    .finally(() => button?.removeAttribute("aria-disabled"));
 }
 
 function onSubmit(
@@ -29,14 +43,10 @@ function onSubmit(
   const form = byId<HTMLFormElement>(id);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const button = form.querySelector("button");
-    if (button?.disabled) return;
-    if (button) button.disabled = true;
-    say("");
-    run(new FormData(form), form)
-      .then((text) => text !== null && say(text))
-      .catch(() => say(reasonText("failed")))
-      .finally(() => button && (button.disabled = false));
+    unlessBusy(form.querySelector("button"), async () => {
+      const text = await run(new FormData(form), form);
+      if (text !== null) say(text);
+    });
   });
 }
 
@@ -56,21 +66,26 @@ function wireActivation(): void {
   });
   onSubmit("trial-code", async (data) => {
     const email = value(new FormData(byId<HTMLFormElement>("trial-email")), "email");
-    const reply = await call(LICENCE_CHANNELS.trialVerify, { email, code: value(data, "code") });
+    const reply = await call(LICENCE_CHANNELS.trialVerify, { email, code: code(data) });
     return settled(reply, "Your trial has started.");
   });
   onSubmit("redeem", async (data) =>
-    settled(
-      await call(LICENCE_CHANNELS.redeem, { code: value(data, "code") }),
-      "The app is activated.",
-    ),
+    settled(await call(LICENCE_CHANNELS.redeem, { code: code(data) }), "The app is activated."),
   );
-  byId("reconnect").addEventListener("click", () => {
-    say("");
-    void call(LICENCE_CHANNELS.reconnect)
-      .then(refresh)
-      .then(() => byId("reconnect").hidden || say(reasonText("offline")));
-  });
+  wireReconnect();
+}
+
+function wireReconnect(): void {
+  const button = byId("reconnect");
+  button.addEventListener("click", () =>
+    unlessBusy(button, async () => {
+      const shown = byId("status").textContent;
+      const reply = await call(LICENCE_CHANNELS.reconnect);
+      await refresh();
+      if (!reply.ok) return void say(reasonText(reply.reason));
+      if (byId("status").textContent === shown) say("Checked just now. Nothing has changed.");
+    }),
+  );
 }
 
 function wireBuy(): void {

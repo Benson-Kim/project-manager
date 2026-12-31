@@ -5,7 +5,7 @@ import { app, BrowserWindow, powerMonitor, safeStorage } from "electron";
 import type { DbTarget } from "../db";
 import { describeError, type Logger } from "../log";
 import { LICENCE_PUBLIC_KEYS, LICENCE_SERVICE_URL } from "./keys";
-import { readMachineHash } from "./machine-id";
+import { machineHashFor } from "./machine-id";
 import { LicenceManager } from "./manager";
 import { licensingEnforced, type LicenceStatus } from "./policy";
 import { LicenceServiceClient, resolveServiceUrl, serviceBase } from "./service-client";
@@ -70,7 +70,8 @@ export async function startLicence(opts: {
   };
   if (!enforce) return closed;
   try {
-    const machineHash = await readMachineHash();
+    const store = new SealedStateFile(path.join(opts.userData, "licence.bin"), safeStorage);
+    const machineHash = await machineHashFor(store);
     if (!machineHash) {
       opts.log.warn("licence: this computer's id could not be read");
       return closed;
@@ -81,7 +82,7 @@ export async function startLicence(opts: {
       enforce,
       keys: LICENCE_PUBLIC_KEYS,
       machineHash,
-      store: new SealedStateFile(path.join(opts.userData, "licence.bin"), safeStorage),
+      store,
       mirror: new SqlLicenceMirror(opts.target, machineHash, userKey),
       service: base ? new LicenceServiceClient(base) : null,
       log: opts.log,

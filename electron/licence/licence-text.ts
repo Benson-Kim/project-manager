@@ -23,13 +23,15 @@ const BAD_CODE = "That code didn't work.";
 
 const REASONS: Record<string, string> = {
   offline: OFFLINE,
-  failed: OFFLINE,
+  failed: "That didn't work. Try again in a moment.",
   invalid: BAD_CODE,
   invalid_input: BAD_CODE,
   invalid_code: BAD_CODE,
   rate_limited: "Too many tries. Wait a few minutes.",
+  too_soon: "Wait a moment, then try again.",
   unlicensed: "Activate the app first.",
   already_licensed: "This PC already has a licence.",
+  unknown_licence: "The licence service does not recognise this licence. Contact support.",
 };
 
 export function reasonText(reason: string): string {

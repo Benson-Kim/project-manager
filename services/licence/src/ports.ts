@@ -83,6 +83,8 @@ export interface TesterSummary {
 export interface LicenceStore {
   findByIdentity(emailHash: string, machineHash: string): Promise<LicenceRecord[]>;
   getLicence(licenceId: string): Promise<LicenceRecord | null>;
+  /** The Paddle transaction or subscription that paid for it; null for any other licence. */
+  purchaseOf(licenceId: string): Promise<string | null>;
   /** Claims the code for the PC, or refuses it, and records which in the same transaction. */
   bindRedeemCode(codeHash: string, machineHash: string, at: number): Promise<LicenceRecord | null>;
   /** Records the first time only. */
@@ -132,8 +134,11 @@ export interface PurchaseSeat {
 }
 
 export interface PurchaseStore {
-  /** Records the state, adds the seats that are missing and moves every seat's end date. */
-  applyPurchase(record: PurchaseRecord, seats: PurchaseSeat[]): Promise<void>;
+  /**
+   * Records the state, adds the seats that are missing and moves every seat's end date. With
+   * `keepSeats`, a smaller quantity than the stored one is not taken.
+   */
+  applyPurchase(record: PurchaseRecord, seats: PurchaseSeat[], keepSeats: boolean): Promise<void>;
   getPurchase(sourceId: string): Promise<(PurchaseRecord & { mailedQuantity: number }) | null>;
   markMailed(sourceId: string, quantity: number): Promise<void>;
 }

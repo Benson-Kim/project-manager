@@ -17,7 +17,13 @@ export interface PurchaseDeps {
   codeKey: string;
 }
 
-export type PurchaseResult = { type: string; outcome: string; purchase: string | null };
+export type PurchaseResult = {
+  type: string;
+  outcome: string;
+  purchase: string | null;
+  /** Prices on the event that PADDLE_PRICES does not name, for the owner to look at. */
+  unlisted?: string;
+};
 
 type Fields = Record<string, unknown>;
 
@@ -37,12 +43,20 @@ function time(value: unknown): number {
   return at;
 }
 
-function quantityOf(items: unknown, priceIds: (string | undefined)[]): number {
+const listOf = (items: unknown): unknown[] => (Array.isArray(items) ? items : []);
+
+const priceOf = (item: unknown): string => String(fields(fields(item).price).id ?? "none");
+
+const unnamed = (items: unknown, priceIds: readonly string[]): string[] =>
+  listOf(items)
+    .map(priceOf)
+    .filter((priceId) => !priceIds.includes(priceId));
+
+function quantityOf(items: unknown, priceIds: readonly string[]): number {
   let total = 0;
-  for (const item of Array.isArray(items) ? items : []) {
-    const { price, quantity } = fields(item);
-    const priceId = fields(price).id;
-    if (typeof priceId !== "string" || !priceIds.includes(priceId)) continue;
+  for (const item of listOf(items)) {
+    const { quantity } = fields(item);
+    if (!priceIds.includes(priceOf(item))) continue;
     if (!Number.isSafeInteger(quantity) || (quantity as number) < 1) {
       throw new Error("paddle: bad quantity");
     }
@@ -75,6 +89,13 @@ export class PurchaseService {
   constructor(private readonly deps: PurchaseDeps) {}
 
   async handle(event: unknown): Promise<PurchaseResult> {
+    const unlisted = new Set<string>();
+    const result = await this.route(event, unlisted);
+    if (unlisted.size === 0) return result;
+    return { ...result, unlisted: [...unlisted].join(",").slice(0, 200) };
+  }
+
+  private async route(event: unknown, unlisted: Set<string>): Promise<PurchaseResult> {
     const { event_type, occurred_at, data } = fields(event);
     const type = typeof event_type === "string" ? event_type.slice(0, 64) : "unknown";
     const entity = fields(data);
@@ -82,23 +103,31 @@ export class PurchaseService {
 
     if (type === "transaction.completed") {
       const sold: string[] = [];
-      const quantity = quantityOf(entity.items, [this.deps.prices.perpetual]);
+      this.noteUnlisted(entity.items, unlisted);
+      const quantity = quantityOf(entity.items, this.deps.prices.perpetual ?? []);
       if (quantity > 0) {
-        const sourceId = id(entity.id, "txn");
-        await this.apply({
-          sourceId,
-          kind: "perpetual",
-          customerId: id(entity.customer_id, "ctm"),
-          quantity,
-          expiresAt: null,
-          stateAt: time(occurred_at),
-        });
-        await this.mailNew(sourceId);
-        sold.push(sourceId);
+        // A completed sale never takes codes back, whatever a repeat of it can still recognise.
+        await this.apply(
+          {
+            sourceId: id(entity.id, "txn"),
+            kind: "perpetual",
+            customerId: id(entity.customer_id, "ctm"),
+            quantity,
+            expiresAt: null,
+            stateAt: time(occurred_at),
+          },
+          true,
+        );
+      }
+      // A repeat still sends codes that are owed after their price has left the settings.
+      const txn = typeof entity.id === "string" ? entity.id : "";
+      if (quantity > 0 || (await this.deps.store.getPurchase(txn))?.quantity) {
+        await this.mailNew(txn);
+        sold.push(txn);
       }
       if (entity.subscription_id) {
         const sourceId = id(entity.subscription_id, "sub");
-        if (await this.syncSubscription(sourceId)) {
+        if (await this.syncSubscription(sourceId, unlisted)) {
           await this.mailNew(sourceId);
           sold.push(sourceId);
         }
@@ -108,7 +137,7 @@ export class PurchaseService {
 
     if (type.startsWith("subscription.")) {
       const sourceId = id(entity.id, "sub");
-      if (!(await this.syncSubscription(sourceId))) return done("not_ours");
+      if (!(await this.syncSubscription(sourceId, unlisted))) return done("not_ours");
       // The first codes go out with the payment; this only covers PCs added later.
       const purchase = await this.deps.store.getPurchase(sourceId);
       if (purchase && purchase.mailedQuantity > 0) await this.mailNew(sourceId);
@@ -148,37 +177,54 @@ export class PurchaseService {
     if (!purchase) {
       if (adjustment.subscription_id || restores) return done("not_ours");
       // Remembered, so a payment event that arrives after its own refund issues nothing.
-      await this.apply({
-        sourceId,
-        kind: "perpetual",
-        customerId: id(adjustment.customer_id, "ctm"),
-        quantity: 0,
-        expiresAt: at,
-        stateAt: at,
-      });
+      await this.apply(
+        {
+          sourceId,
+          kind: "perpetual",
+          customerId: id(adjustment.customer_id, "ctm"),
+          quantity: 0,
+          expiresAt: at,
+          stateAt: at,
+        },
+        true,
+      );
       return done("ended", sourceId);
     }
-    await this.apply({ ...purchase, expiresAt: ends ? at : null, stateAt: at });
+    await this.apply({ ...purchase, expiresAt: ends ? at : null, stateAt: at }, true);
     return done(ends ? "ended" : "restored", sourceId);
   }
 
-  private async syncSubscription(subscriptionId: string): Promise<boolean> {
+  private noteUnlisted(items: unknown, unlisted: Set<string>): void {
+    for (const priceId of unnamed(items, Object.values(this.deps.prices).flat())) {
+      unlisted.add(priceId);
+    }
+  }
+
+  private async syncSubscription(subscriptionId: string, unlisted: Set<string>): Promise<boolean> {
     const subscription = fields(await this.deps.api.subscription(subscriptionId));
-    const { monthly, yearly } = this.deps.prices;
-    const quantity = quantityOf(subscription.items, [monthly, yearly]);
+    const { monthly = [], yearly = [] } = this.deps.prices;
+    const recurring = [...monthly, ...yearly];
+    this.noteUnlisted(subscription.items, unlisted);
+    const quantity = quantityOf(subscription.items, recurring);
     if (quantity === 0 && !(await this.deps.store.getPurchase(subscriptionId))) return false;
-    await this.apply({
-      sourceId: subscriptionId,
-      kind: "subscription",
-      customerId: id(subscription.customer_id, "ctm"),
-      quantity,
-      expiresAt: subscriptionEnd(subscription),
-      stateAt: time(subscription.updated_at),
-    });
+    // Only items wholly on known prices may take PCs away. A price left out of the settings, or a
+    // move to another product, keeps them; the state and end date still come from Paddle.
+    const keepSeats = quantity === 0 || unnamed(subscription.items, recurring).length > 0;
+    await this.apply(
+      {
+        sourceId: subscriptionId,
+        kind: "subscription",
+        customerId: id(subscription.customer_id, "ctm"),
+        quantity,
+        expiresAt: subscriptionEnd(subscription),
+        stateAt: time(subscription.updated_at),
+      },
+      keepSeats,
+    );
     return true;
   }
 
-  private async apply(record: PurchaseRecord): Promise<void> {
+  private async apply(record: PurchaseRecord, keepSeats: boolean): Promise<void> {
     const seats: PurchaseSeat[] = [];
     for (let seat = 0; seat < record.quantity; seat++) {
       seats.push({
@@ -186,7 +232,7 @@ export class PurchaseService {
         redeemCodeHash: await sha256Hex(await this.derive("code", record.sourceId, seat)),
       });
     }
-    await this.deps.store.applyPurchase(record, seats);
+    await this.deps.store.applyPurchase(record, seats, keepSeats);
   }
 
   private async mailNew(sourceId: string): Promise<void> {

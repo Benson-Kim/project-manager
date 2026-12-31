@@ -1,4 +1,4 @@
-import type { PaddleEnvironment, PaddlePrices } from "./paddle";
+import type { PaddleEnvironment, Plan } from "./paddle";
 
 export const buyCsp =
   "default-src 'none'; script-src 'self' https://*.paddle.com; style-src 'unsafe-inline' https://*.paddle.com; img-src data: https://*.paddle.com; font-src https://*.paddle.com; connect-src https://*.paddle.com; frame-src https://*.paddle.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -6,7 +6,8 @@ export const buyCsp =
 export interface BuyConfig {
   environment: PaddleEnvironment;
   clientToken: string;
-  prices: PaddlePrices;
+  /** The prices on sale now; earlier ones are never offered. */
+  prices: Partial<Record<Plan, string>>;
 }
 
 const escapeAttribute = (text: string) =>

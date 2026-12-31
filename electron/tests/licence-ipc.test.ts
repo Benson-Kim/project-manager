@@ -85,6 +85,7 @@ describe("licence IPC", () => {
     const { call, onChanged } = setup({
       verifyTrial: vi.fn(async () => refused),
       redeem: vi.fn(async () => Promise.reject(new Error("offline"))),
+      checkIn: vi.fn(async () => "reconnect"),
     });
     expect(await call(LICENCE_CHANNELS.trialVerify, verify)).toEqual(refused);
     expect(await call(LICENCE_CHANNELS.trialVerify, { ...verify, code: "12345a" })).toEqual(
@@ -94,7 +95,7 @@ describe("licence IPC", () => {
     expect(await call(LICENCE_CHANNELS.redeem, redeem)).toEqual({ ok: false, reason: "failed" });
     expect(await call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" })).toEqual(done);
     expect(await call(LICENCE_CHANNELS.feedbackSend, { body: "Works" })).toEqual(done);
-    expect(await call(LICENCE_CHANNELS.reconnect)).toEqual({ ok: true, status: "active" });
+    expect(await call(LICENCE_CHANNELS.reconnect)).toEqual({ ok: true, status: "reconnect" });
     expect(onChanged).not.toHaveBeenCalled();
   });
 
@@ -195,6 +196,29 @@ describe("licence IPC", () => {
     expect(await call(LICENCE_CHANNELS.reconnect)).toEqual({ ok: true, status: "active" });
   });
 
+  it.each([
+    ["active", 1],
+    ["expired", 0],
+  ] as const)(
+    "announces a reconnect that leaves the licence %s %i times",
+    async (status, times) => {
+      const { call, onChanged } = setup({ checkIn: vi.fn(async () => status) });
+      await call(LICENCE_CHANNELS.reconnect);
+      expect(onChanged).toHaveBeenCalledTimes(times);
+    },
+  );
+
+  it("says why a reconnect got no answer, rather than that it went through", async () => {
+    const checkIn = vi.fn(async (failed?: (reason: string) => void) => {
+      failed?.("unknown_licence");
+      return "expired" as const;
+    });
+    expect(await setup({ checkIn }).call(LICENCE_CHANNELS.reconnect)).toEqual({
+      ok: false,
+      reason: "unknown_licence",
+    });
+  });
+
   it("logs an unexpected error and replies failed", async () => {
     const boom = new Error("boom");
     const { call, logError } = setup({ checkIn: vi.fn(async () => Promise.reject(boom)) });
@@ -229,7 +253,7 @@ describe("licence IPC", () => {
     const p1 = call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" });
     expect(await call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" })).toEqual({
       ok: false,
-      reason: "rate_limited",
+      reason: "too_soon",
     });
     // Concurrent call on another mutating channel queues behind p1.
     const p2 = call(LICENCE_CHANNELS.redeem, redeem);

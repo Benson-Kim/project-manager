@@ -5,7 +5,8 @@ const API_TIMEOUT = 4000;
 
 export type PaddleEnvironment = "sandbox" | "live";
 export type Plan = "perpetual" | "monthly" | "yearly";
-export type PaddlePrices = Partial<Record<Plan, string>>;
+/** For each plan sold, the price on sale first, then the earlier ones people still pay. */
+export type PaddlePrices = Partial<Record<Plan, readonly [string, ...string[]]>>;
 
 const PLANS: readonly Plan[] = ["perpetual", "monthly", "yearly"];
 const PRICE_ID = /^pri_[a-z0-9]{26}$/;
@@ -29,18 +30,32 @@ export async function verifyPaddleSignature(
 }
 
 export function parsePrices(raw: string): PaddlePrices {
-  const value = JSON.parse(raw) as unknown;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    // The parser's own message quotes the setting, which may be a secret pasted in the wrong place.
+    throw new Error("PADDLE_PRICES is not valid JSON");
+  }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("PADDLE_PRICES must be a JSON object");
   }
-  const entries = Object.entries(value);
-  for (const [plan, id] of entries) {
-    if (!PLANS.includes(plan as Plan) || typeof id !== "string" || !PRICE_ID.test(id)) {
-      throw new Error(`PADDLE_PRICES has a bad entry: ${plan}`);
+  const entries = Object.entries(value).map(([plan, given]) => {
+    const ids: unknown[] = Array.isArray(given) ? given : [given];
+    const valid = ids.every((id) => typeof id === "string" && PRICE_ID.test(id));
+    const known = PLANS.includes(plan as Plan);
+    if (!known || ids.length === 0 || !valid) {
+      // Only a known name is quoted: anything else may be a secret pasted in the wrong place.
+      throw new Error(`PADDLE_PRICES has a bad entry: ${known ? plan : "an unknown plan"}`);
     }
-  }
+    return [plan, ids] as const;
+  });
   if (entries.length === 0) throw new Error("PADDLE_PRICES is empty");
   return Object.fromEntries(entries) as PaddlePrices;
+}
+
+export function pricesOnSale(prices: PaddlePrices): Partial<Record<Plan, string>> {
+  return Object.fromEntries(Object.entries(prices).map(([plan, ids]) => [plan, ids[0]]));
 }
 
 export interface PaddleApi {

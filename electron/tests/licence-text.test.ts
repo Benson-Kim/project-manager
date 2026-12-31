@@ -80,11 +80,13 @@ describe("licence status text", () => {
 describe("licence reason text", () => {
   it.each([
     ["offline", "Couldn't reach the licence service. Check the connection and try again."],
-    ["failed", "Couldn't reach the licence service. Check the connection and try again."],
+    ["failed", "That didn't work. Try again in a moment."],
     ["invalid_code", "That code didn't work."],
     ["invalid_input", "That code didn't work."],
     ["rate_limited", "Too many tries. Wait a few minutes."],
+    ["too_soon", "Wait a moment, then try again."],
     ["already_licensed", "This PC already has a licence."],
+    ["unknown_licence", "The licence service does not recognise this licence. Contact support."],
     ["forbidden", "Something went wrong."],
     ["anything-else", "Something went wrong."],
   ])("maps %s", (reason, text) => {

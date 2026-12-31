@@ -416,7 +416,7 @@ describe("licence service", () => {
   it("starts a trial on a PC that holds a one-off licence, and only there", async () => {
     const t = await setup();
     const toTrial = async (licenceId: string) =>
-      (await t.admin("/v1/admin/convert", { licenceId, kind: "trial" })).status;
+      (await t.admin("/v1/admin/convert", { licenceId, kind: "trial", confirm: licenceId })).status;
     const { licenceId, code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as {
       licenceId: string;
       code: string;
@@ -435,6 +435,22 @@ describe("licence service", () => {
     t.clock.at += DAY;
     expect(await toTrial(licenceId)).toBe(409);
     expect((await t.admin("/v1/admin/convert", { licenceId, kind: "full" })).status).toBe(200);
+  });
+
+  it("starts no trial unless the request names the licence a second time", async () => {
+    const t = await setup();
+    const { licenceId, code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as {
+      licenceId: string;
+      code: string;
+    };
+    await t.call("/v1/licence/redeem", { code, machineHash: machineA });
+    for (const confirm of [undefined, "", licenceId.slice(0, 8), "x".repeat(22)]) {
+      const reply = await t.admin("/v1/admin/convert", { licenceId, kind: "trial", confirm });
+      expect(reply).toEqual({ status: 400, body: { error: "not_confirmed" } });
+    }
+    expect((await t.store.getLicence(licenceId))?.kind).toBe("full");
+    const refusal = { licenceId, kind: "trial", refused: 400 };
+    expect(t.store.adminEvents.at(-1)?.detail).toBe(JSON.stringify(refusal));
   });
 
   it("binds a redeem code to the first machine that uses it", async () => {

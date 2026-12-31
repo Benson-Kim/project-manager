@@ -18,6 +18,10 @@ export interface HandlerDeps {
     webhookSecret: string;
     buyPage: { html: string; script: string };
   };
+  /** Selling is set up but broken: its routes answer 503, so that Paddle sends its events again. */
+  sellingBroken?: boolean;
+  /** Settings the owner has to fix, shown on the admin page. */
+  warnings?: readonly string[];
   strictClientIp?: boolean;
   healthCacheMs?: number;
   now?: () => number;
@@ -104,6 +108,15 @@ function json(status: number, body: unknown): Response {
     headers: { ...SECURITY_HEADERS, "content-type": "application/json; charset=utf-8" },
   });
 }
+
+function sellingUnavailable(): Response {
+  return new Response("Buying is not available right now. Please try again later.", {
+    status: 503,
+    headers: { ...SECURITY_HEADERS, "content-type": "text/plain; charset=utf-8" },
+  });
+}
+
+const SELLING_PATHS = ["/v1/paddle/webhook", "/buy", "/buy.js"];
 
 function reply<T>(outcome: Outcome<T>): Response {
   return outcome.ok
@@ -309,7 +322,11 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       run: async (b) => {
         exact(b, []);
         return {
-          response: json(200, { testers: await service.listTesters(), trial: service.trial }),
+          response: json(200, {
+            testers: await service.listTesters(),
+            trial: service.trial,
+            warnings: deps.warnings ?? [],
+          }),
         };
       },
     },
@@ -338,12 +355,19 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     "/v1/admin/convert": {
       scope: "mint",
       run: async (b, client, scope) => {
-        exact(b, ["licenceId", "kind"]);
-        const outcome = await service.convert(
-          match(b, "licenceId", PATTERNS.id),
-          oneOf(b, "kind", [...kinds, "trial"] as const),
-          { action: "/v1/admin/convert", scope, client, detail: auditDetail(b) },
-        );
+        exact(b, ["licenceId", "kind", "confirm"]);
+        const licenceId = match(b, "licenceId", PATTERNS.id);
+        const kind = oneOf(b, "kind", [...kinds, "trial"] as const);
+        // A trial ends a licence's full use, so the request has to name the licence a second time.
+        if (kind === "trial" && b.confirm !== licenceId) {
+          return { response: json(400, { error: "not_confirmed" }) };
+        }
+        const outcome = await service.convert(licenceId, kind, {
+          action: "/v1/admin/convert",
+          scope,
+          client,
+          detail: auditDetail(b),
+        });
         return { response: reply(outcome), audited: outcome.ok };
       },
     },
@@ -364,6 +388,7 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       scope: "mint",
       run: async (b) => {
         exact(b, ["purchaseId"]);
+        if (deps.sellingBroken) return { response: sellingUnavailable() };
         const sent = await deps.paddle?.purchases.resend(match(b, "purchaseId", PATTERNS.purchase));
         return { response: sent ? json(200, {}) : json(404, { error: "not_found" }) };
       },
@@ -383,15 +408,19 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     return full ? "mint" : read ? "read" : null;
   }
 
-  function auditDetail(body: Body): string | null {
-    const detail: Record<string, string> = {};
+  /** `refused` is the status of a request that changed nothing, which a success never carries. */
+  function auditDetail(body: Body, refused?: number): string | null {
+    const detail: Record<string, string | number> = {};
     const id = body.licenceId;
     if (typeof id === "string" && PATTERNS.id.test(id)) detail.licenceId = id;
     const purchase = body.purchaseId;
     if (typeof purchase === "string" && PATTERNS.purchase.test(purchase)) {
       detail.purchaseId = purchase;
     }
-    if (body.kind === "free" || body.kind === "full") detail.kind = body.kind;
+    if (body.kind === "free" || body.kind === "full" || body.kind === "trial") {
+      detail.kind = body.kind;
+    }
+    if (refused !== undefined) detail.refused = refused;
     return Object.keys(detail).length > 0 ? JSON.stringify(detail) : null;
   }
 
@@ -443,7 +472,7 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
         action: pathname,
         scope,
         client,
-        detail: auditDetail(body),
+        detail: auditDetail(body, response.ok ? undefined : response.status),
       });
     }
     log({ event: "admin_action", path: pathname, scope, client, status: response.status });
@@ -467,7 +496,11 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     } catch {
       throw new InvalidRequest("json");
     }
-    log({ event: "paddle_event", ...(await paddle.purchases.handle(event)) });
+    const { unlisted, ...result } = await paddle.purchases.handle(event);
+    log({ event: "paddle_event", ...result });
+    if (unlisted) {
+      log({ event: "paddle_unlisted_price", purchase: result.purchase, prices: unlisted });
+    }
     return json(200, {});
   }
 
@@ -475,16 +508,20 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
   const clockNow = deps.now ?? (() => Date.now());
   let lastHealthyAt = -Infinity;
 
+  // Selling being off does not fail the check, which is about check-ins. /buy already shows it.
+  const healthy = () =>
+    json(200, { status: "ok", ...(deps.sellingBroken && { selling: "unavailable" }) });
+
   async function health(method: string): Promise<Response> {
     if (method !== "GET") return json(405, { error: "method_not_allowed" });
     const now = clockNow();
     if (healthCacheMs > 0 && now - lastHealthyAt < healthCacheMs) {
-      return json(200, { status: "ok" });
+      return healthy();
     }
     try {
       await service.checkHealth();
       lastHealthyAt = clockNow();
-      return json(200, { status: "ok" });
+      return healthy();
     } catch (error) {
       lastHealthyAt = -Infinity;
       log({ event: "health_failed", error: error instanceof Error ? error.name : "unknown" });
@@ -504,6 +541,10 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       }
       if (request.method === "GET" && pathname === "/admin.js") {
         return adminAsset(deps.adminPage.script, "text/javascript");
+      }
+      if (deps.sellingBroken && SELLING_PATHS.includes(pathname)) {
+        log({ event: "selling_unavailable", path: pathname });
+        return sellingUnavailable();
       }
       if (deps.paddle) {
         if (pathname === "/v1/paddle/webhook") return await paddleWebhook(request, deps.paddle);

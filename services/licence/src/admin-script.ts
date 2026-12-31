@@ -389,10 +389,13 @@ export function adminScript(): void {
   }
 
   async function load() {
-    ({ testers, trial } = await post<{ testers: TesterSummary[]; trial: typeof trial }>(
-      "/v1/admin/testers",
-      {},
-    ));
+    const listed = await post<{
+      testers: TesterSummary[];
+      trial: typeof trial;
+      warnings: string[];
+    }>("/v1/admin/testers", {});
+    ({ testers, trial } = listed);
+    byId("warnings").textContent = listed.warnings.join(" ");
     const capped = testers.length >= 1000;
     byId("capped").hidden = !capped;
     byId("capped").textContent = capped ? "Only the newest 1,000 licences are listed." : "";
@@ -436,7 +439,10 @@ export function adminScript(): void {
     const days = Math.round(trial.lengthMs / 86_400_000);
     const { licence } = t;
     const canBeTrial =
-      licence.kind !== "trial" && licence.machineHash !== null && licence.expiresAt === null;
+      t.purchaseId === null &&
+      licence.kind !== "trial" &&
+      licence.machineHash !== null &&
+      licence.expiresAt === null;
     const offers = [
       { kind: "full", label: "Change to full", effect: "no end date and all updates" },
       { kind: "free", label: "Change to free", effect: "no end date and updates for one year" },
@@ -454,19 +460,41 @@ export function adminScript(): void {
           )
           .map((o) => makeButton(o.label, () => ask(o))),
       );
+    /** For a trial, `yes` stays off until the licence's own ID has been typed. */
+    const typedId = (yes: HTMLButtonElement) => {
+      const input = make("input", "field");
+      input.id = "confirm-id";
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      const label = make("label", "", "Type the licence ID to confirm");
+      label.htmlFor = input.id;
+      const check = () => {
+        yes.disabled = input.value.trim() !== licence.licenceId;
+      };
+      check();
+      input.addEventListener("input", check);
+      return { input, label, check };
+    };
+    const warning = (effect: string) =>
+      `This is a ${licence.kind} licence with no end date. As a trial it will have ${effect}. When those run out, its PC can only view and export.`;
     const ask = (offer: (typeof offers)[number]) => {
       const yes = makeButton(
         offer.label,
         () =>
           void run("details-status", yes, async () => {
-            await post("/v1/admin/convert", { licenceId: t.licence.licenceId, kind: offer.kind });
+            await post("/v1/admin/convert", {
+              licenceId: licence.licenceId,
+              kind: offer.kind,
+              ...(typed ? { confirm: typed.input.value.trim() } : {}),
+            });
             details.close();
             await load();
             say("status", `The licence is now ${offer.kind === "trial" ? "a trial" : offer.kind}.`);
-          }),
+          }).then(() => typed?.check()),
         "danger",
       );
       const no = makeButton("Cancel", reset);
+      const typed = offer.kind === "trial" ? typedId(yes) : null;
       area.replaceChildren(
         make(
           "div",
@@ -474,12 +502,13 @@ export function adminScript(): void {
           make(
             "p",
             "",
-            `This licence will have ${offer.effect}. The app picks it up when it next starts online, or within 6 hours.`,
+            `${typed ? warning(offer.effect) : `This licence will have ${offer.effect}.`} The app picks it up when it next starts online, or within 6 hours.`,
           ),
+          ...(typed ? [typed.label, typed.input] : []),
           make("div", "actions", yes, no),
         ),
       );
-      no.focus();
+      (typed?.input ?? no).focus();
     };
     reset();
     return area;

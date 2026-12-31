@@ -1,5 +1,6 @@
 import { randomBytes } from "crypto";
 import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
+import os from "os";
 import { MARK_KEY_BYTES, type Mark, type SignedDocument, type Usage } from "./policy";
 
 export interface Sealer {
@@ -15,7 +16,19 @@ export interface LicenceState {
   usage: Usage | null;
   stateMac?: string | null;
   markKey: string;
+  machine?: KeptMachine;
 }
+
+/**
+ * The id of the PC a licence was last saved on, with that PC's name: the sealed file can follow a
+ * roaming Windows user to another PC, where the id must not be taken for its own.
+ */
+export interface KeptMachine {
+  hash: string;
+  host: string;
+}
+
+export const thisHost = (): string => os.hostname().toLowerCase();
 
 export interface StateStore {
   read(): LicenceState;
@@ -30,6 +43,15 @@ const empty = (): LicenceState => ({
   stateMac: null,
   markKey: randomBytes(MARK_KEY_BYTES).toString("base64url"),
 });
+
+const MACHINE_HASH = /^[0-9a-f]{64}$/;
+
+function keptMachine(value: Partial<KeptMachine> | undefined): { machine?: KeptMachine } {
+  const { hash, host } = value ?? {};
+  return typeof host === "string" && host && typeof hash === "string" && MACHINE_HASH.test(hash)
+    ? { machine: { hash, host } }
+    : {};
+}
 
 const fullKey = (key: unknown): key is string =>
   typeof key === "string" && Buffer.from(key, "base64url").length >= MARK_KEY_BYTES;
@@ -64,6 +86,7 @@ export class SealedStateFile implements StateStore {
         usage: state.usage ?? null,
         stateMac: state.stateMac ?? null,
         markKey: state.markKey,
+        ...keptMachine(state.machine),
       };
     } catch {
       return empty();

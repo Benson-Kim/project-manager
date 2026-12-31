@@ -21,6 +21,7 @@ signed with Ed25519; the desktop app holds only the public key.
    ```
 
    Migrations live in `migrations/` as `NNNN_name.sql` and are recorded by wrangler, so re-running the apply step only applies new ones. A database that already holds the base schema only needs the second command.
+
 3. Make a signing key pair. This prints both keys once; never save the private key to a file:
 
    ```bash
@@ -35,9 +36,22 @@ signed with Ed25519; the desktop app holds only the public key.
    npx wrangler secret put MAIL_API_KEY
    ```
 
+   Then make the proof key, 32 or more random characters (`openssl rand -base64 32`), keep a copy in the
+   password manager and store it:
+
+   ```bash
+   npx wrangler secret put PROOF_KEY
+   ```
+
+   A PC proves it holds its licence with a key made from `PROOF_KEY`. **Never change or remove it once set**:
+   PCs that have checked in since could no longer check in. Without it, or with a shorter one, the service
+   still works but those keys come from the signing key, and the admin page says so. Before putting it on a
+   service that already runs, read "Turning on the proof key" below.
+
    `ADMIN_TOKEN` must be at least 32 characters; shorter tokens refuse every admin call.
    Optionally set `ADMIN_READ_TOKEN` (also 32 or more characters): it can list testers and feedback but cannot convert or mint licences. Every admin action is recorded in the append-only `admin_event` table. To rotate a token, run `wrangler secret put` again with a new value.
    Set `STRICT_CF_IP = "1"` (or `"true"`) in `wrangler.toml` `[vars]` in production behind Cloudflare so requests missing a valid `cf-connecting-ip` fail closed with `400 invalid_client_ip` instead of falling back to the shared `"unknown"` rate-limit bucket.
+
 5. Deploy, then point the app at the service:
 
    ```bash
@@ -60,8 +74,8 @@ the append-only `licence_event` table, in this service's database only; a PC app
 - A code activated before migration `0004` shows no date. Its PC is confirmed at its next check-in.
 - A code that does not exist is not recorded.
 
-Apply the migrations before deploying: without the table, no code can be activated and a PC with a
-redeemed licence cannot check in.
+Apply the migrations before deploying: without them, no code can be activated, no PC can check in and
+`/health` answers 503.
 
 ## Trial length
 
@@ -74,7 +88,8 @@ TRIAL_DAYS = "2"   # calendar days; decimals allowed, at most 365
 TRIAL_HOURS = "8"  # hours of use; decimals allowed ("0.25" is 15 minutes), at most 8760
 ```
 
-A value that is not a positive number stops the worker from starting. The days apply to trials started
+A value that is not a positive number is ignored: trials keep 14 days and 112 hours, and the admin page
+says which setting is wrong. The days apply to trials started
 after the change. The hours apply to every trial at its next check-in, because the limit is signed into the
 licence each time.
 
@@ -120,23 +135,76 @@ worker and D1 database, then repeat the steps in the live account.
    `PURCHASE_CODE_KEY` is 32 or more random characters (`openssl rand -base64 32`). Licence codes are derived
    from it: keep a copy in the password manager and never change it after the first sale, or codes can no
    longer be emailed again.
-6. Apply the migrations, then deploy. The worker refuses to start when a setting is missing.
+
+6. Apply the migrations, then deploy. When a selling setting is missing or wrong, only selling stops:
+   `/buy` and the webhook answer 503 and the admin page names the setting. Trials, activations and
+   check-ins go on, so `/health` still answers 200; it adds `"selling":"unavailable"`.
+
+Paddle does not retry for ever. A live notification is tried up to 60 times over about two days, a sandbox
+one 3 times within about two minutes; then it is marked failed and has to be replayed from Paddle
+([Paddle's retry rules](https://developer.paddle.com/webhooks/respond-to-webhooks)). A renewal left that
+way ends a paying subscriber's licence a week after the paid period. So after every change to these
+settings, and after the first sale, check Paddle's notification log for failures, replay them, and watch
+`npx wrangler tail` for `selling_unavailable`, `paddle_signature_refused` and `internal_error`.
+`/health` does not cover selling: a wrong API key or webhook secret is not seen there.
 
 The desktop app's Licence window opens `/buy`, so set Paddle up before shipping a build that enforces
 licensing. A buyer who lost the email: open `/admin` and enter the `txn_` or `sub_` ID shown in Paddle.
 
+## Changing a price
+
+A price in Paddle cannot be replaced for people already paying it: they keep their old `pri_` ID. So add
+the new ID in front and keep every earlier one, as a list per plan:
+
+```toml
+PADDLE_PRICES = '{"perpetual":"pri_...","monthly":["pri_new...","pri_old..."]}'
+```
+
+The first ID is the one `/buy` sells; the others are still honoured. Archive the old price in Paddle, so
+that no new checkout can use it. Keep its ID here while anyone subscribes to it, and a one-off ID until its
+last payments have been delivered. A plan that is no longer sold stays listed for the same reason.
+
+If an ID is missing, subscriptions on it keep their PCs and still follow their state and end date, but PCs
+added or removed in Paddle are not applied, and the first payment of a new buyer on it gets no code. The
+same holds for a subscription moved to another product: cancel it in Paddle to end its PCs. An add-on on an
+unlisted price also stops PCs being removed. Each such event is logged as `paddle_unlisted_price`
+(`npx wrangler tail`).
+
+After adding a missing ID, replay that buyer's `transaction.completed` notification in Paddle: their codes
+are sent then. Otherwise a subscriber waits until the next renewal, and a one-off buyer gets none. Such a
+payment is still answered with 200. Asking Paddle to retry instead would also retry every sale of anything
+else on the same Paddle account, and bury the real failures among them.
+
 ## Rotating the signing key
 
-Generate a new pair, add the new public key to the app under a new kid and ship that release. Once installs
-have it, set `SIGNING_KID` and `SIGNING_KEY_PKCS8` to the new pair. Keep the old public key in the app until
-every licence signed with it has been refreshed by a check-in.
+`PROOF_KEY` must be set first. Generate a new pair, add the new public key to the app under a new kid and
+ship that release. Once installs have it, set `SIGNING_KID` and `SIGNING_KEY_PKCS8` to the new pair, and put
+the old private key in the `RETIRED_SIGNING_KEYS_PKCS8` secret (comma separated if there are several). The
+service then still accepts a PC that has not checked in since `PROOF_KEY` was set, and gives it a new
+licence. Keep the old public key in every later release: a licence that needs no check-in is never signed
+again.
+
+`PROOF_KEY` itself cannot be replaced: once PCs have checked in, a changed or removed one refuses them. If
+it leaks, whoever also knows a licence's ID and PC hash can forge that PC's check-ins, feedback and consent,
+though not a licence. There is no way to retire it yet.
+
+If the old private key has leaked, do not list it as retired. PCs that have not checked in since
+`PROOF_KEY` was set must then enter their code again; a trial cannot.
+
+## Turning on the proof key
+
+1. Deploy this version without `PROOF_KEY` and check that PCs still check in. Up to here
+   `npx wrangler rollback` is safe.
+2. Run `npx wrangler secret put PROOF_KEY`. From now on do not go back to a version without the secret or
+   without this code: PCs that checked in meanwhile would be refused until it is deployed again.
 
 ## Admin page
 
 Open `/admin` on the worker and sign in with the admin password (`ADMIN_TOKEN`, or `ADMIN_READ_TOKEN` to
 look only). The password is kept only while the page is open. The page lists every licence, with filters
 and a search; **Details** shows a licence's activation history, feedback and consents, and can change it
-to free or full, or start a trial on a PC that holds a one-off or free licence. The logo and font are in `public/`, so the worker's config needs the `[assets]` part of
+to free or full, or start a trial on a PC that holds a full or free licence that was not bought, after its
+licence ID has been typed. The logo and font are in `public/`, so the worker's config needs the `[assets]` part of
 `wrangler.toml.example`. It also makes new codes and emails a purchase's codes again.
 
 ## Mail

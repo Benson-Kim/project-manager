@@ -46,6 +46,11 @@ export class MemoryStore implements LicenceStore {
     return record ? { ...record } : null;
   }
 
+  /** Only the D1 store sells. */
+  async purchaseOf(): Promise<string | null> {
+    return null;
+  }
+
   async bindRedeemCode(
     codeHash: string,
     machineHash: string,

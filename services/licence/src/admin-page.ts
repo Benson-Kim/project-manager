@@ -52,6 +52,7 @@ ${brand}
 </div>
 </div>
 <p id="status" class="message" role="status"></p>
+<p id="warnings" class="message error" role="status"></p>
 <div class="toolbar">
 <div class="search">
 ${icon("search")}
