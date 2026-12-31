@@ -21,7 +21,7 @@ import {
 } from "./policy";
 import type { ConsentChoice } from "./consent";
 import { LicenceServiceError } from "./service-client";
-import type { LicenceState, StateStore } from "./state-file";
+import { thisHost, type LicenceState, type StateStore } from "./state-file";
 
 export const CHECK_IN_EVERY = 6 * 60 * 60 * 1000;
 export const MARK_EVERY = 5 * 60 * 1000;
@@ -192,7 +192,8 @@ export class LicenceManager {
     return this.asLicensee("/v1/consent", { ...choice, proof });
   }
 
-  async checkIn(): Promise<LicenceStatus> {
+  /** `failed` is told why when the service was asked and gave no usable answer. */
+  async checkIn(failed?: (reason: string) => void): Promise<LicenceStatus> {
     await this.flushMirror();
     const licence = this.licence();
     if (!licence || !this.deps.service) return this.status();
@@ -230,9 +231,12 @@ export class LicenceManager {
           usage: nextUsage,
         });
         await this.persist({ forceUserReplace: true });
+      } else {
+        failed?.("failed");
       }
     } catch (error) {
       if (!(error instanceof LicenceServiceError)) throw error;
+      failed?.(error.code);
     }
     return this.status();
   }
@@ -439,6 +443,10 @@ export class LicenceManager {
   }
 
   private save(): void {
+    // Kept only beside this PC's own licence, for a day when its id cannot be read.
+    if (this.licence()) {
+      this.state.machine = { hash: this.deps.machineHash, host: thisHost() };
+    }
     try {
       this.deps.store.write(this.state);
     } catch (error) {

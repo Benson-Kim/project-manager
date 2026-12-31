@@ -112,6 +112,23 @@ export async function runElevatedServiceRepair(
   );
 }
 
+/** One Windows approval prompt that changes nothing: proof that an administrator agrees. */
+export async function runElevatedApproval(
+  scriptPath: string,
+  log: Logger,
+  beta = APP_BETA,
+  packaged = defaultIsPackaged(),
+): Promise<number> {
+  return runProvisioning(scriptPath, "", log, beta, ["-ApprovalOnly"], packaged);
+}
+
+export class ApprovalDeclinedError extends Error {
+  constructor() {
+    super("Administrator permission was declined.");
+    this.name = "ApprovalDeclinedError";
+  }
+}
+
 async function checksum(
   name: string,
   source: string,
@@ -220,7 +237,7 @@ async function elevated(command: string): Promise<number> {
       e.code === 1223 ||
       (e.stderr && /canceled by the user|operation was canceled/i.test(e.stderr))
     ) {
-      throw new Error("Administrator permission was declined.");
+      throw new ApprovalDeclinedError();
     }
     if (typeof e.code === "number") return e.code;
     throw err;

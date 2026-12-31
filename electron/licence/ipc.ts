@@ -24,8 +24,10 @@ export interface LicenceIpcDeps {
   isLicenceWindow(sender: unknown): boolean;
   appVersion: string;
   logError(message: string, error: unknown): void;
-  /** Told the new status once a trial verify or a redeem has installed a licence. */
+  /** Told the new status once a licence is installed, or Try again finds it active. */
   onChanged(status: LicenceStatus): void;
+  /** Opens the buy page in the browser; left out when this build has no licence service. */
+  openBuyPage?: () => Promise<void>;
   /** Minimum interval between mutating/network IPC requests per channel (default 1000ms). */
   cooldownMs?: number;
   now?: () => number;
@@ -96,7 +98,7 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
         const previous = lastCalledAt.get(channel) ?? -Infinity;
         const ts = now();
         if (ts - previous < cooldownMs) {
-          return { ok: false, reason: "rate_limited" };
+          return { ok: false, reason: "too_soon" };
         }
         lastCalledAt.set(channel, ts);
       }
@@ -107,19 +109,21 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
         return { ok: false, reason: "failed" };
       }
     });
-  const installs = async (reply: Promise<LicenceReply>): Promise<LicenceReply> => {
-    const result = await reply;
-    if (!result.ok) return result;
+  const announce = (status: LicenceStatus): void => {
     try {
-      deps.onChanged(result.status);
+      deps.onChanged(status);
     } catch (error) {
       deps.logError("licence change notice failed", error);
     }
+  };
+  const installs = async (reply: Promise<LicenceReply>): Promise<LicenceReply> => {
+    const result = await reply;
+    if (result.ok) announce(result.status);
     return result;
   };
 
   on(LICENCE_CHANNELS.state, () => ({
-    exec: async () => licenceView(manager),
+    exec: async () => ({ ...licenceView(manager), canBuy: deps.openBuyPage !== undefined }),
   }));
   on(
     LICENCE_CHANNELS.trialRequest,
@@ -148,7 +152,26 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
   );
   on(
     LICENCE_CHANNELS.reconnect,
-    () => ({ exec: async () => ({ ok: true, status: await manager.checkIn() }) }),
+    () => ({
+      exec: async () => {
+        const failure: { reason?: string } = {};
+        const status = await manager.checkIn((reason) => (failure.reason = reason));
+        // Only a licence that works again: telling of any other state can reload this window.
+        if (!failure.reason && status === "active") announce(status);
+        return failure.reason ? { ok: false, reason: failure.reason } : { ok: true, status };
+      },
+    }),
+    { throttle: true },
+  );
+  on(
+    LICENCE_CHANNELS.buy,
+    () => ({
+      exec: async () => {
+        if (!deps.openBuyPage) return { ok: false, reason: "offline" };
+        await deps.openBuyPage();
+        return { ok: true };
+      },
+    }),
     { throttle: true },
   );
   on(

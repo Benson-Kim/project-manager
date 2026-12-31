@@ -5,7 +5,6 @@ import {
   sameSecret,
   sha256Hex,
   signDocument,
-  toBase64Url,
   type SignedDocument,
   type Signer,
 } from "./crypto";
@@ -14,12 +13,15 @@ import type {
   Clock,
   ConsentKind,
   FeedbackRecord,
+  LicenceEvent,
   LicenceKind,
   LicenceRecord,
+  LicenceUsage,
   LicenceStore,
   Mailer,
   TesterSummary,
 } from "./ports";
+import { proofKeys, type ProofKey } from "./proof";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -27,6 +29,19 @@ const DAY = 24 * HOUR;
 
 export const TRIAL_LENGTH = 14 * DAY;
 export const TRIAL_USAGE_LIMIT = 112 * HOUR;
+/** Far above any real count, which grows each time a trial is started again on the same licence. */
+export const MAX_REPORTED_USE = 3650 * DAY;
+
+/** How long a trial lasts by the calendar, and how much use it allows. */
+export interface TrialTerms {
+  lengthMs: number;
+  usageLimitMs: number;
+}
+
+export const DEFAULT_TRIAL: TrialTerms = Object.freeze({
+  lengthMs: TRIAL_LENGTH,
+  usageLimitMs: TRIAL_USAGE_LIMIT,
+});
 export const FREE_UPDATES = 365 * DAY;
 export const CODE_LIFETIME = 10 * MINUTE;
 export const CODE_ATTEMPTS = 5;
@@ -47,14 +62,13 @@ const LIMITS = {
   feedbackPerClient: { max: 60, window: DAY },
 } as const;
 
-const encoder = new TextEncoder();
-
 export type ServiceError =
   | "invalid_code"
   | "trial_used"
   | "rate_limited"
   | "unknown_licence"
   | "not_found"
+  | "not_convertible"
   | "mail_unavailable";
 
 export type Outcome<T> = { ok: true; value: T } | { ok: false; error: ServiceError };
@@ -68,6 +82,10 @@ export interface ServiceDeps {
   clock: Clock;
   signer: Signer;
   mailTimeoutMs?: number;
+  /** Left out, a trial is 14 days and 112 hours of use. */
+  trial?: TrialTerms;
+  /** Left out, proof keys come from the signer and end when it is changed. */
+  proofKeys?: [ProofKey, ...ProofKey[]];
 }
 
 export function normaliseEmail(email: string): string {
@@ -79,7 +97,15 @@ export function hashEmail(email: string): Promise<string> {
 }
 
 export class LicenceService {
-  constructor(private readonly deps: ServiceDeps) {}
+  private readonly proofKeys: [ProofKey, ...ProofKey[]];
+
+  constructor(private readonly deps: ServiceDeps) {
+    this.proofKeys = deps.proofKeys ?? proofKeys(deps.signer);
+  }
+
+  get trial(): TrialTerms {
+    return this.deps.trial ?? DEFAULT_TRIAL;
+  }
 
   async startTrial(
     email: string,
@@ -168,7 +194,7 @@ export class LicenceService {
       machineHash,
       issuedAt: now,
       startsAt: now,
-      expiresAt: now + TRIAL_LENGTH,
+      expiresAt: now + this.trial.lengthMs,
       updatesUntil: null,
       redeemCodeHash: null,
     };
@@ -193,11 +219,12 @@ export class LicenceService {
     }
     const record = await this.boundLicence(licenceId, machineHash);
     if (!record) return fail("unknown_licence");
-    const boundedUsed = Math.min(Math.max(0, usedMs), TRIAL_USAGE_LIMIT);
+    // The proof covers the hours as the PC sent them; only then are they capped at today's limit,
+    // so a PC whose licence allowed more (issued before the trial was shortened) can still check in.
     if (
       !(await this.verifyProof(
         record,
-        `checkin:${licenceId}:${machineHash}:${nonce}:${boundedUsed}`,
+        `checkin:${licenceId}:${machineHash}:${nonce}:${usedMs}`,
         proof,
       ))
     ) {
@@ -206,8 +233,13 @@ export class LicenceService {
     if (!(await this.allow(`checkin:${licenceId}:${machineHash}`, LIMITS.checkin))) {
       return fail("rate_limited");
     }
+    // The proof is made with a key found only inside the signed licence, so the PC has it saved.
+    if (record.redeemCodeHash !== null) {
+      await this.deps.store.confirmActivation(licenceId, machineHash, this.now());
+    }
+    const limit = this.usageLimit(await this.deps.store.getUsage(licenceId));
+    const usage = await this.deps.store.raiseUsage(licenceId, Math.min(Math.max(0, usedMs), limit));
     const licence = await this.signLicence(record);
-    const highest = await this.deps.store.raiseUsage(licenceId, boundedUsed);
     return ok(
       await signDocument(this.deps.signer, "checkin", {
         v: 1,
@@ -215,7 +247,7 @@ export class LicenceService {
         machineHash,
         nonce,
         serverTime: this.now(),
-        usedMs: highest,
+        usedMs: usage.usedMs,
         licence,
       }),
     );
@@ -231,7 +263,11 @@ export class LicenceService {
       return fail("rate_limited");
     }
     if (!(await this.allow(`redeem:${machineHash}`, LIMITS.redeem))) return fail("rate_limited");
-    const bound = await this.deps.store.bindRedeemCode(await sha256Hex(code), machineHash);
+    const bound = await this.deps.store.bindRedeemCode(
+      await sha256Hex(code),
+      machineHash,
+      this.now(),
+    );
     return bound ? ok(await this.signLicence(bound)) : fail("invalid_code");
   }
 
@@ -298,6 +334,10 @@ export class LicenceService {
     return this.deps.store.listTesters();
   }
 
+  listLicenceEvents(licenceId: string): Promise<LicenceEvent[]> {
+    return this.deps.store.listLicenceEvents(licenceId);
+  }
+
   listFeedback(licenceId: string): Promise<FeedbackRecord[]> {
     return this.deps.store.listFeedback(licenceId);
   }
@@ -308,12 +348,29 @@ export class LicenceService {
 
   async convert(
     licenceId: string,
-    kind: "free" | "full",
+    kind: LicenceKind,
     audit?: Omit<AdminEvent, "at">,
   ): Promise<Outcome<null>> {
     const record = await this.deps.store.getLicence(licenceId);
     if (!record) return fail("not_found");
-    const updated = { ...record, ...this.perpetual(kind) };
+    // The trial's clock starts now, so a PC must already hold the licence. A dated licence is a
+    // subscription or a refund, whose next payment event would overwrite the trial's end.
+    if (
+      kind === "trial" &&
+      (record.kind === "trial" || record.machineHash === null || record.expiresAt !== null)
+    ) {
+      return fail("not_convertible");
+    }
+    // A bought licence has no end date either, and would stop working when the trial ran out.
+    if (kind === "trial" && (await this.deps.store.purchaseOf(licenceId)) !== null) {
+      return fail("not_convertible");
+    }
+    const now = this.now();
+    const terms =
+      kind === "trial"
+        ? { kind, startsAt: now, expiresAt: now + this.trial.lengthMs, updatesUntil: null }
+        : this.perpetual(kind);
+    const updated = { ...record, ...terms };
     if (audit && this.deps.store.saveLicenceWithAudit) {
       await this.deps.store.saveLicenceWithAudit(updated, { ...audit, at: this.now() });
     } else {
@@ -361,19 +418,21 @@ export class LicenceService {
     return record && record.machineHash === machineHash ? record : null;
   }
 
-  private async popKey(record: Pick<LicenceRecord, "licenceId" | "machineHash">): Promise<string> {
-    const raw = encoder.encode(`modulus-pop:${record.licenceId}:${record.machineHash ?? ""}`);
-    return toBase64Url(await this.deps.signer.sign(raw));
-  }
-
   private async verifyProof(
     record: LicenceRecord,
     canonical: string,
     proof: string,
   ): Promise<boolean> {
     if (!proof) return false;
-    const expected = await hmacSha256Base64Url(await this.popKey(record), canonical);
-    return sameSecret(proof, expected);
+    for (const key of this.proofKeys) {
+      const expected = await hmacSha256Base64Url(await key(record), canonical);
+      if (await sameSecret(proof, expected)) return true;
+    }
+    return false;
+  }
+
+  private usageLimit({ usedMs, beforeTrialMs }: LicenceUsage): number {
+    return (beforeTrialMs ?? usedMs) + this.trial.usageLimitMs;
   }
 
   private async signLicence(record: LicenceRecord): Promise<SignedDocument> {
@@ -387,8 +446,11 @@ export class LicenceService {
       startsAt: record.startsAt,
       expiresAt: record.expiresAt,
       updatesUntil: record.updatesUntil,
-      usageLimitMs: record.kind === "trial" ? TRIAL_USAGE_LIMIT : null,
-      pop: await this.popKey(record),
+      usageLimitMs:
+        record.kind === "trial"
+          ? this.usageLimit(await this.deps.store.getUsage(record.licenceId))
+          : null,
+      pop: await this.proofKeys[0](record),
     });
   }
 

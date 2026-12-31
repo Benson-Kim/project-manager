@@ -4,10 +4,17 @@ import type {
   ConsentKind,
   ConsentRecord,
   FeedbackRecord,
+  LicenceAction,
+  LicenceEvent,
   LicenceKind,
   LicenceRecord,
+  LicenceUsage,
   LicenceStore,
   PendingCode,
+  PurchaseKind,
+  PurchaseRecord,
+  PurchaseSeat,
+  PurchaseStore,
   TesterSummary,
 } from "./ports";
 
@@ -47,6 +54,22 @@ interface ConsentRow {
 const LICENCE_COLUMNS =
   "licence_id, kind, email_hash, machine_hash, issued_at, starts_at, expires_at, updates_until, redeem_code_hash";
 
+const SAVE_LICENCE = `INSERT INTO licence (${LICENCE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT (licence_id) DO UPDATE SET kind = excluded.kind, machine_hash = excluded.machine_hash,
+    starts_at = excluded.starts_at, expires_at = excluded.expires_at, updates_until = excluded.updates_until,
+    used_before_trial_ms = CASE WHEN excluded.kind = 'trial' AND kind <> 'trial' THEN NULL
+      ELSE used_before_trial_ms END`;
+
+interface UsageRow {
+  used_ms: number;
+  used_before_trial_ms: number | null;
+}
+
+const toUsage = (r: UsageRow | null): LicenceUsage => ({
+  usedMs: r?.used_ms ?? 0,
+  beforeTrialMs: r ? r.used_before_trial_ms : 0,
+});
+
 const toLicence = (r: LicenceRow): LicenceRecord => ({
   licenceId: r.licence_id,
   kind: r.kind,
@@ -68,7 +91,7 @@ const toConsent = (r: ConsentRow): ConsentRecord => ({
   at: r.at,
 });
 
-export class D1Store implements LicenceStore {
+export class D1Store implements LicenceStore, PurchaseStore {
   constructor(private readonly db: D1Like) {}
 
   async findByIdentity(emailHash: string, machineHash: string): Promise<LicenceRecord[]> {
@@ -87,25 +110,72 @@ export class D1Store implements LicenceStore {
     return row ? toLicence(row) : null;
   }
 
-  async bindRedeemCode(codeHash: string, machineHash: string): Promise<LicenceRecord | null> {
+  async purchaseOf(licenceId: string): Promise<string | null> {
+    const row = await this.db
+      .prepare("SELECT source_id FROM licence WHERE licence_id = ?")
+      .bind(licenceId)
+      .first<{ source_id: string | null }>();
+    return row?.source_id ?? null;
+  }
+
+  async bindRedeemCode(
+    codeHash: string,
+    machineHash: string,
+    at: number,
+  ): Promise<LicenceRecord | null> {
+    await this.db.batch([
+      // First, while the row still shows who held the code before this attempt.
+      this.db
+        .prepare(
+          `INSERT INTO licence_event (licence_id, action, machine_hash, at)
+           SELECT licence_id,
+             CASE WHEN machine_hash IS NULL THEN 'activated'
+                  WHEN machine_hash = ? THEN 'activated_again'
+                  ELSE 'refused' END,
+             ?, ?
+           FROM licence WHERE redeem_code_hash = ?`,
+        )
+        .bind(machineHash, machineHash, at, codeHash),
+      this.db
+        .prepare(
+          `UPDATE licence SET machine_hash = ?
+           WHERE redeem_code_hash = ? AND machine_hash IS NULL`,
+        )
+        .bind(machineHash, codeHash),
+    ]);
     const row = await this.db
       .prepare(
-        `UPDATE licence SET machine_hash = ?1
-         WHERE redeem_code_hash = ?2 AND (machine_hash IS NULL OR machine_hash = ?1)
-         RETURNING ${LICENCE_COLUMNS}`,
+        `SELECT ${LICENCE_COLUMNS} FROM licence WHERE redeem_code_hash = ? AND machine_hash = ?`,
       )
-      .bind(machineHash, codeHash)
+      .bind(codeHash, machineHash)
       .first<LicenceRow>();
     return row ? toLicence(row) : null;
   }
 
-  async saveLicence(r: LicenceRecord): Promise<void> {
+  async confirmActivation(licenceId: string, machineHash: string, at: number): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO licence (${LICENCE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (licence_id) DO UPDATE SET kind = excluded.kind, machine_hash = excluded.machine_hash,
-           expires_at = excluded.expires_at, updates_until = excluded.updates_until`,
+        `INSERT INTO licence_event (licence_id, action, machine_hash, at)
+         VALUES (?, 'confirmed', ?, ?) ON CONFLICT DO NOTHING`,
       )
+      .bind(licenceId, machineHash, at)
+      .run();
+  }
+
+  async listLicenceEvents(licenceId: string): Promise<LicenceEvent[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT action, machine_hash, at FROM licence_event
+         WHERE licence_id = ? ORDER BY id DESC LIMIT 500`,
+      )
+      .bind(licenceId)
+      .all<{ action: LicenceAction; machine_hash: string; at: number }>();
+    return results.map((r) => ({ action: r.action, machineHash: r.machine_hash, at: r.at }));
+  }
+
+  async saveLicence(r: LicenceRecord): Promise<void> {
+    await this.db
+      .prepare(SAVE_LICENCE)
       .bind(
         r.licenceId,
         r.kind,
@@ -123,11 +193,7 @@ export class D1Store implements LicenceStore {
   async saveLicenceWithAudit(r: LicenceRecord, e: AdminEvent): Promise<void> {
     await this.db.batch([
       this.db
-        .prepare(
-          `INSERT INTO licence (${LICENCE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (licence_id) DO UPDATE SET kind = excluded.kind, machine_hash = excluded.machine_hash,
-             expires_at = excluded.expires_at, updates_until = excluded.updates_until`,
-        )
+        .prepare(SAVE_LICENCE)
         .bind(
           r.licenceId,
           r.kind,
@@ -147,14 +213,26 @@ export class D1Store implements LicenceStore {
     ]);
   }
 
-  async raiseUsage(licenceId: string, usedMs: number): Promise<number> {
-    const row = await this.db
-      .prepare(
-        "UPDATE licence SET used_ms = MAX(used_ms, ?2) WHERE licence_id = ?1 RETURNING used_ms",
-      )
-      .bind(licenceId, usedMs)
-      .first<{ used_ms: number }>();
-    return row?.used_ms ?? usedMs;
+  async getUsage(licenceId: string): Promise<LicenceUsage> {
+    return toUsage(
+      await this.db
+        .prepare("SELECT used_ms, used_before_trial_ms FROM licence WHERE licence_id = ?")
+        .bind(licenceId)
+        .first<UsageRow>(),
+    );
+  }
+
+  async raiseUsage(licenceId: string, usedMs: number): Promise<LicenceUsage> {
+    return toUsage(
+      await this.db
+        .prepare(
+          `UPDATE licence SET used_ms = MAX(used_ms, ?),
+             used_before_trial_ms = COALESCE(used_before_trial_ms, MAX(used_ms, ?))
+           WHERE licence_id = ? RETURNING used_ms, used_before_trial_ms`,
+        )
+        .bind(usedMs, usedMs, licenceId)
+        .first<UsageRow>(),
+    );
   }
 
   async createTrial(r: LicenceRecord, email: string): Promise<"created" | "conflict"> {
@@ -207,14 +285,14 @@ export class D1Store implements LicenceStore {
   ): Promise<boolean> {
     const row = await this.db
       .prepare(
-        `INSERT INTO pending_code (code_key, code_hash, email, expires_at, attempts) VALUES (?1, ?2, ?3, ?4, 0)
+        `INSERT INTO pending_code (code_key, code_hash, email, expires_at, attempts) VALUES (?, ?, ?, ?, 0)
          ON CONFLICT (code_key) DO UPDATE SET code_hash = excluded.code_hash, email = excluded.email,
            expires_at = excluded.expires_at,
-           attempts = CASE WHEN pending_code.expires_at > ?5 THEN pending_code.attempts ELSE 0 END
-         WHERE NOT (pending_code.expires_at > ?5 AND pending_code.attempts >= ?6)
+           attempts = CASE WHEN pending_code.expires_at > ? THEN pending_code.attempts ELSE 0 END
+         WHERE NOT (pending_code.expires_at > ? AND pending_code.attempts >= ?)
          RETURNING attempts`,
       )
-      .bind(key, code.codeHash, code.email, code.expiresAt, now, maxAttempts)
+      .bind(key, code.codeHash, code.email, code.expiresAt, now, now, maxAttempts)
       .first<{ attempts: number }>();
     return row !== null;
   }
@@ -284,12 +362,24 @@ export class D1Store implements LicenceStore {
       this.db
         .prepare(
           `SELECT l.licence_id, l.kind, l.email_hash, l.machine_hash, l.issued_at, l.starts_at, l.expires_at,
-             l.updates_until, l.redeem_code_hash, t.email,
+             l.updates_until, l.redeem_code_hash, l.source_id, t.email,
+             (SELECT MIN(e.at) FROM licence_event e WHERE e.licence_id = l.licence_id AND e.action = 'activated') AS activated_at,
+             (SELECT MIN(e.at) FROM licence_event e WHERE e.licence_id = l.licence_id AND e.action = 'confirmed') AS confirmed_at,
+             (SELECT COUNT(*) FROM licence_event e WHERE e.licence_id = l.licence_id AND e.action = 'refused') AS refusals,
              (SELECT COUNT(*) FROM feedback f WHERE f.licence_id = l.licence_id) AS feedback_count
            FROM licence l LEFT JOIN tester t ON t.email_hash = l.email_hash
            ORDER BY l.issued_at DESC LIMIT 1000`,
         )
-        .all<LicenceRow & { email: string | null; feedback_count: number }>(),
+        .all<
+          LicenceRow & {
+            email: string | null;
+            feedback_count: number;
+            source_id: string | null;
+            activated_at: number | null;
+            confirmed_at: number | null;
+            refusals: number;
+          }
+        >(),
       this.db
         .prepare(
           `SELECT licence_id, kind, granted, quote, display_name, at FROM consent
@@ -305,6 +395,12 @@ export class D1Store implements LicenceStore {
     const current = latestConsents(consents.results.map(toConsent));
     return licences.results.map((row) => ({
       licence: toLicence(row),
+      activation: {
+        activatedAt: row.activated_at,
+        confirmedAt: row.confirmed_at,
+        refusals: row.refusals,
+      },
+      purchaseId: row.source_id,
       email: row.email,
       feedbackCount: row.feedback_count,
       consents: current.filter((c) => c.licenceId === row.licence_id),
@@ -326,12 +422,102 @@ export class D1Store implements LicenceStore {
     }));
   }
 
+  async applyPurchase(p: PurchaseRecord, seats: PurchaseSeat[], keepSeats: boolean): Promise<void> {
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO purchase (source_id, kind, customer_id, quantity, expires_at, state_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (source_id) DO UPDATE SET
+             quantity = CASE WHEN ? THEN MAX(purchase.quantity, excluded.quantity)
+               ELSE excluded.quantity END,
+             expires_at = excluded.expires_at, state_at = excluded.state_at
+           WHERE excluded.state_at >= purchase.state_at`,
+        )
+        .bind(
+          p.sourceId,
+          p.kind,
+          p.customerId,
+          p.quantity,
+          p.expiresAt,
+          p.stateAt,
+          keepSeats ? 1 : 0,
+        ),
+      ...seats.map((seat, index) =>
+        this.db
+          .prepare(
+            `INSERT INTO licence (licence_id, kind, issued_at, starts_at, redeem_code_hash, source_id, seat)
+             SELECT ?, 'full', state_at, state_at, ?, source_id, ? FROM purchase
+             WHERE source_id = ? AND ? < quantity
+             ON CONFLICT DO NOTHING`,
+          )
+          .bind(seat.licenceId, seat.redeemCodeHash, index, p.sourceId, index),
+      ),
+      this.db
+        .prepare(
+          `UPDATE licence SET expires_at = (
+             SELECT CASE WHEN licence.seat < p.quantity THEN p.expires_at ELSE p.state_at END
+             FROM purchase p WHERE p.source_id = licence.source_id
+           ) WHERE source_id = ?`,
+        )
+        .bind(p.sourceId),
+    ]);
+  }
+
+  async getPurchase(sourceId: string) {
+    const row = await this.db
+      .prepare(
+        `SELECT source_id, kind, customer_id, quantity, expires_at, state_at, mailed_quantity
+         FROM purchase WHERE source_id = ?`,
+      )
+      .bind(sourceId)
+      .first<{
+        source_id: string;
+        kind: PurchaseKind;
+        customer_id: string;
+        quantity: number;
+        expires_at: number | null;
+        state_at: number;
+        mailed_quantity: number;
+      }>();
+    return row
+      ? {
+          sourceId: row.source_id,
+          kind: row.kind,
+          customerId: row.customer_id,
+          quantity: row.quantity,
+          expiresAt: row.expires_at,
+          stateAt: row.state_at,
+          mailedQuantity: row.mailed_quantity,
+        }
+      : null;
+  }
+
+  async markMailed(sourceId: string, quantity: number): Promise<void> {
+    await this.db
+      .prepare("UPDATE purchase SET mailed_quantity = MAX(mailed_quantity, ?) WHERE source_id = ?")
+      .bind(quantity, sourceId)
+      .run();
+  }
+
   async prune(before: number): Promise<void> {
     await this.db.prepare("DELETE FROM rate_hit WHERE window_start < ?").bind(before).run();
     await this.db.prepare("DELETE FROM pending_code WHERE expires_at < ?").bind(before).run();
   }
 
+  /**
+   * Names what each migration added, so a database that missed one is not reported healthy. One
+   * `LIMIT 0` query per table reads no rows, however large the tables grow.
+   */
   async ping(): Promise<void> {
-    await this.db.prepare("SELECT 1 FROM licence LIMIT 1").all();
+    await this.db.batch(
+      [
+        "SELECT claimed_at FROM trial_claim LIMIT 0",
+        "SELECT detail FROM admin_event LIMIT 0",
+        "SELECT used_ms, source_id, used_before_trial_ms FROM licence LIMIT 0",
+        "SELECT mailed_quantity FROM purchase LIMIT 0",
+        "SELECT action FROM licence_event LIMIT 0",
+      ].map((query) => this.db.prepare(query)),
+    );
   }
 }

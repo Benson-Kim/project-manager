@@ -31,7 +31,9 @@ import crypto from "crypto";
 import fs from "fs";
 import { createRequire } from "module";
 import path from "path";
-import { ensureAdminAccount, type Argon2Like } from "./admin-account";
+import { ensureAdminAccount, resetAdminPassword, type Argon2Like } from "./admin-account";
+import { showAdminCredentials } from "./admin-credentials";
+import { recoverAdminPassword, registerAdminRecoveryIpc } from "./admin-recovery";
 import {
   createBackoffTracker,
   recordDesktopRestoreAudit,
@@ -121,6 +123,8 @@ import {
 import {
   getServiceState,
   isListening,
+  ApprovalDeclinedError,
+  runElevatedApproval,
   runElevatedRepair,
   runElevatedServiceRepair,
   startService,
@@ -368,6 +372,31 @@ function keepTitlesShort(win: BrowserWindow): void {
   });
 }
 
+/** The one way out of the app: web and mail addresses only, opened by the system. */
+function openExternally(target: string): void {
+  if (/[\u0000-\u0020\u007f-\u009f]/.test(target)) return;
+  try {
+    const parsed = new URL(target);
+    if (
+      (parsed.protocol !== "http:" &&
+        parsed.protocol !== "https:" &&
+        parsed.protocol !== "mailto:") ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      ((parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.hostname)
+    ) {
+      return;
+    }
+  } catch {
+    return;
+  }
+  void (calendarSignIn?.watch(target) ?? Promise.resolve(true)).then((ready) => {
+    if (!ready) return;
+    if (/^https?:\/\//i.test(target) || /^mailto:/i.test(target))
+      shell.openExternal(target).catch(() => undefined);
+  });
+}
+
 /**
  * Only our own local server is shown in-app; anything else opens in the browser.
  * A page of ours asking for a new window ("Open in new window", Shift/Ctrl-click)
@@ -392,29 +421,6 @@ function guardContents(contents: WebContents, origin: string): void {
     } catch {
       return false;
     }
-  };
-  const openExternally = (target: string) => {
-    if (/[\u0000-\u0020\u007f-\u009f]/.test(target)) return;
-    try {
-      const parsed = new URL(target);
-      if (
-        (parsed.protocol !== "http:" &&
-          parsed.protocol !== "https:" &&
-          parsed.protocol !== "mailto:") ||
-        parsed.username !== "" ||
-        parsed.password !== "" ||
-        ((parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.hostname)
-      ) {
-        return;
-      }
-    } catch {
-      return;
-    }
-    void (calendarSignIn?.watch(target) ?? Promise.resolve(true)).then((ready) => {
-      if (!ready) return;
-      if (/^https?:\/\//i.test(target) || /^mailto:/i.test(target))
-        shell.openExternal(target).catch(() => undefined);
-    });
   };
   let placement: Placement | null = null;
   contents.setWindowOpenHandler(({ url: target }) => {
@@ -747,23 +753,59 @@ async function messageAbout(
   if (namedFile && response !== last) shell.showItemInFolder(namedFile);
 }
 
-async function showAdminCredentials(password: string, reason: string): Promise<void> {
-  for (;;) {
-    const { response } = await dialog.showMessageBox({
-      type: "info",
-      title: "Administrator sign-in",
-      message: reason,
-      detail:
-        `Username:  admin\nPassword:  ${password}\n\n` +
-        "You will be asked to choose your own password when you first sign in. " +
-        "Keep this until then — it is shown only once.",
-      buttons: ["Copy password", "I have written it down"],
-      defaultId: 1,
-      cancelId: 1,
-      noLink: true,
+async function showNewAdminPassword(password: string, reason: string): Promise<void> {
+  await showAdminCredentials(
+    {
+      ask: (options) =>
+        mainWindowOpen() && mainWindow
+          ? dialog.showMessageBox(mainWindow, options)
+          : dialog.showMessageBox(options),
+      copyText: (text) => clipboard.writeText(text),
+    },
+    password,
+    reason,
+  );
+}
+
+/** From the sign-in page: a lost administrator password, replaced once Windows approves it. */
+async function recoverAdminPasswordAction(): Promise<void> {
+  const cfg = config;
+  const copy = messages.desktopAdmin;
+  if (!cfg || quitting) return;
+  try {
+    await recoverAdminPassword({
+      confirm: async () => {
+        const options: Electron.MessageBoxOptions = {
+          type: "question",
+          title: copy.title,
+          message: copy.recoverQuestion,
+          detail: `${copy.recoverApproval} ${copy.recoverKept}\n\n${copy.recoverEffect}\n\n${copy.recoverOthers}`,
+          buttons: [copy.recoverContinue, copy.cancel],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true,
+        };
+        const { response } =
+          mainWindowOpen() && mainWindow
+            ? await dialog.showMessageBox(mainWindow, options)
+            : await dialog.showMessageBox(options);
+        return response === 0;
+      },
+      databaseReady: ensureRuntimeDatabase,
+      approve: () => runElevatedApproval(paths.provisionScript, log, APP_BETA, app.isPackaged),
+      // Never while a restore is swapping the data underneath it.
+      reset: () => backups.run(async () => resetAdminPassword(cfg.sql, await loadArgon2(), log)),
+      show: (password) => showNewAdminPassword(password, copy.recovered),
     });
-    if (response === 0) clipboard.writeText(password);
-    else return;
+  } catch (err) {
+    log.error("[admin] password recovery failed", err);
+    const declined = err instanceof ApprovalDeclinedError;
+    await message(
+      declined ? "info" : "error",
+      copy.title,
+      declined ? copy.declined : copy.recoverFailed,
+      declined ? copy.declinedDetail : describeError(err),
+    );
   }
 }
 
@@ -1540,12 +1582,13 @@ async function restoreAction(): Promise<void> {
         stamp: schemaStampId(app.getVersion()),
       });
       filesNote = await restoreAttachmentFiles(cfg, file);
-      const pwd = await ensureAdminAccount(cfg.sql, await loadArgon2(), log);
-      if (pwd)
-        await showAdminCredentials(
-          pwd,
-          "The restored data had no active administrator, so one was created.",
+      const created = await ensureAdminAccount(cfg.sql, await loadArgon2(), log);
+      if (created) {
+        await showNewAdminPassword(
+          created.password,
+          created.replaced ? messages.desktopAdmin.replaced : messages.desktopAdmin.restored,
         );
+      }
     } finally {
       await licenceSetup?.manager
         ?.flushAfterRestore()
@@ -1816,7 +1859,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    const adminPassword = await ensureAdminAccount(cfg.sql, await loadArgon2(), log);
+    const newAdmin = await ensureAdminAccount(cfg.sql, await loadArgon2(), log);
 
     setSplashStatus("Starting Modulus…");
     const licence = await startLicence({
@@ -1835,6 +1878,7 @@ async function bootstrap(): Promise<void> {
         appVersion: app.getVersion(),
         logError: (text, err) => log.error(`[licence] ${text}`, err),
         onChanged: onLicenceStatus,
+        openBuyPage: licence.buyUrl ? async () => openExternally(licence.buyUrl!) : undefined,
       });
     }
     const calendarPort = await pickCalendarPort();
@@ -1888,11 +1932,11 @@ async function bootstrap(): Promise<void> {
     });
     const url = await server.start();
 
-    if (adminPassword) {
+    if (newAdmin) {
       hideSplash();
-      await showAdminCredentials(
-        adminPassword,
-        "Welcome! Sign in with this administrator account.",
+      await showNewAdminPassword(
+        newAdmin.password,
+        newAdmin.replaced ? messages.desktopAdmin.replaced : messages.desktopAdmin.welcome,
       );
     }
 
@@ -2046,6 +2090,12 @@ if (wantsDatabaseDeploy(process.argv)) {
     handle: (channel, handler) => ipcMain.handle(channel, handler),
     serverUrl: () => server?.url,
     ensureReady: ensureRuntimeDatabase,
+    log,
+  });
+  registerAdminRecoveryIpc({
+    handle: (channel, handler) => ipcMain.handle(channel, handler),
+    serverUrl: () => server?.url,
+    recover: recoverAdminPasswordAction,
     log,
   });
   registerLicenceAppIpc({

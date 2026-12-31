@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { D1Store, type D1Like, type D1Statement } from "../src/d1-store";
@@ -6,18 +6,11 @@ import worker, { httpMailer } from "../src/worker";
 
 function createSqliteD1(): { db: DatabaseSync; d1: D1Like } {
   const db = new DatabaseSync(":memory:");
-  const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
-  const m1 = readFileSync(
-    new URL("../migrations/0001_trial_claim_and_admin_event.sql", import.meta.url),
-    "utf8",
-  );
-  const m2 = readFileSync(
-    new URL("../migrations/0002_licence_used_ms.sql", import.meta.url),
-    "utf8",
-  );
-  db.exec(schema);
-  db.exec(m1);
-  db.exec(m2);
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  db.exec(read("schema.sql"));
+  for (const name of readdirSync(new URL("../migrations/", import.meta.url)).sort()) {
+    db.exec(read(`migrations/${name}`));
+  }
 
   const resolveQuery = (sql: string, params: unknown[]) => {
     const indexed = [...sql.matchAll(/\?(\d+)/g)];
@@ -104,9 +97,9 @@ describe("D1Store against SQLite schema", () => {
     expect(await store.getLicence("missing")).toBeNull();
     expect(await store.findByIdentity("email-h1", "other")).toHaveLength(1);
 
-    expect(await store.raiseUsage("lic-1", 500)).toBe(500);
-    expect(await store.raiseUsage("lic-1", 200)).toBe(500);
-    expect(await store.raiseUsage("lic-1", 900)).toBe(900);
+    expect((await store.raiseUsage("lic-1", 500)).usedMs).toBe(500);
+    expect((await store.raiseUsage("lic-1", 200)).usedMs).toBe(500);
+    expect((await store.raiseUsage("lic-1", 900)).usedMs).toBe(900);
     await expect(store.ping()).resolves.toBeUndefined();
   });
 
@@ -124,12 +117,155 @@ describe("D1Store against SQLite schema", () => {
       redeemCodeHash: "code-hash-1",
     });
 
-    const bound = await store.bindRedeemCode("code-hash-1", "machine-a");
+    const bound = await store.bindRedeemCode("code-hash-1", "machine-a", 1);
     expect(bound?.machineHash).toBe("machine-a");
     // Rebinding the same machine is idempotent.
-    expect((await store.bindRedeemCode("code-hash-1", "machine-a"))?.licenceId).toBe("lic-full");
+    expect((await store.bindRedeemCode("code-hash-1", "machine-a", 2))?.licenceId).toBe("lic-full");
     // Different machine is refused.
-    expect(await store.bindRedeemCode("code-hash-1", "machine-b")).toBeNull();
+    expect(await store.bindRedeemCode("code-hash-1", "machine-b", 3)).toBeNull();
+  });
+
+  it("counts a trial that is started again from the hours used by then", async () => {
+    const { store } = setup();
+    const id = "L".repeat(22);
+    const save = (kind: "full" | "trial") =>
+      store.saveLicence({
+        licenceId: id,
+        kind,
+        emailHash: null,
+        machineHash: "a".repeat(64),
+        issuedAt: 1,
+        startsAt: 1,
+        expiresAt: null,
+        updatesUntil: null,
+        redeemCodeHash: null,
+      });
+    await save("full");
+    expect(await store.getUsage(id)).toEqual({ usedMs: 0, beforeTrialMs: 0 });
+    await save("trial");
+    expect(await store.getUsage(id)).toEqual({ usedMs: 0, beforeTrialMs: null });
+    expect(await store.raiseUsage(id, 0)).toEqual({ usedMs: 0, beforeTrialMs: 0 });
+    expect(await store.raiseUsage(id, 70)).toEqual({ usedMs: 70, beforeTrialMs: 0 });
+    await save("trial");
+    expect(await store.raiseUsage(id, 60)).toEqual({ usedMs: 70, beforeTrialMs: 0 });
+    await save("full");
+    await save("trial");
+    expect(await store.raiseUsage(id, 75)).toEqual({ usedMs: 75, beforeTrialMs: 75 });
+    expect(await store.raiseUsage(id, 90)).toEqual({ usedMs: 90, beforeTrialMs: 75 });
+  });
+
+  it("saves every date of a licence that becomes a trial", async () => {
+    const { store } = setup();
+    const licence = {
+      licenceId: "L".repeat(22),
+      kind: "full" as const,
+      emailHash: null,
+      machineHash: "a".repeat(64),
+      issuedAt: 1,
+      startsAt: 1,
+      expiresAt: null,
+      updatesUntil: null,
+      redeemCodeHash: null,
+    };
+    const trial = { ...licence, kind: "trial" as const, startsAt: 50, expiresAt: 90 };
+    await store.saveLicence(licence);
+    await store.saveLicence(trial);
+    expect(await store.getLicence(licence.licenceId)).toMatchObject(trial);
+    await store.saveLicence(licence);
+    await store.saveLicenceWithAudit(trial, {
+      at: 50,
+      action: "/v1/admin/convert",
+      scope: "mint",
+      client: "127.0.0.1",
+      detail: null,
+    });
+    expect(await store.getLicence(licence.licenceId)).toMatchObject(trial);
+  });
+
+  it("keeps who claimed a code, who was refused and when, and never lets it be edited", async () => {
+    const { db, store } = setup();
+    await store.saveLicence({
+      licenceId: "lic-1",
+      kind: "full",
+      emailHash: null,
+      machineHash: null,
+      issuedAt: 1,
+      startsAt: 1,
+      expiresAt: null,
+      updatesUntil: null,
+      redeemCodeHash: "code-1",
+    });
+    const summary = async () => (await store.listTesters())[0]!.activation;
+    expect(await summary()).toEqual({ activatedAt: null, confirmedAt: null, refusals: 0 });
+
+    await store.bindRedeemCode("code-1", "pc-a", 10);
+    await store.confirmActivation("lic-1", "pc-a", 11);
+    await store.confirmActivation("lic-1", "pc-a", 12);
+    await store.bindRedeemCode("code-1", "pc-b", 13);
+    await store.bindRedeemCode("code-1", "pc-a", 14);
+    await store.bindRedeemCode("no-such-code", "pc-b", 15);
+
+    expect(await store.listLicenceEvents("lic-1")).toEqual([
+      { action: "activated_again", machineHash: "pc-a", at: 14 },
+      { action: "refused", machineHash: "pc-b", at: 13 },
+      { action: "confirmed", machineHash: "pc-a", at: 11 },
+      { action: "activated", machineHash: "pc-a", at: 10 },
+    ]);
+    expect(await summary()).toEqual({ activatedAt: 10, confirmedAt: 11, refusals: 1 });
+    expect(() => db.exec("UPDATE licence_event SET at = 0")).toThrow("append only");
+    expect(() => db.exec("DELETE FROM licence_event")).toThrow("append only");
+  });
+
+  it("is not healthy while a migration is missing", async () => {
+    const { db, store } = setup();
+    await expect(store.ping()).resolves.toBeUndefined();
+    db.exec("DROP TABLE licence_event");
+    await expect(store.ping()).rejects.toThrow("licence_event");
+  });
+
+  it.each(["trial_claim", "admin_event"])("is not healthy without %s", async (table) => {
+    const { db, store } = setup();
+    db.exec(`DROP TABLE ${table}`);
+    await expect(store.ping()).rejects.toThrow(table);
+  });
+
+  it("keeps the newer state of a purchase when an older one arrives late", async () => {
+    const { store } = setup();
+    const newer = {
+      sourceId: "sub_1",
+      kind: "subscription" as const,
+      customerId: "ctm_1",
+      quantity: 3,
+      expiresAt: 9_000,
+      stateAt: 2_000,
+    };
+    const seats = [0, 1, 2].map((n) => ({ licenceId: `seat-${n}`, redeemCodeHash: `hash-${n}` }));
+    await store.applyPurchase(newer, seats, false);
+    await store.applyPurchase(
+      { ...newer, quantity: 1, expiresAt: 5_000, stateAt: 1_000 },
+      seats.slice(0, 1),
+      false,
+    );
+    expect(await store.getPurchase("sub_1")).toMatchObject({ quantity: 3, expiresAt: 9_000 });
+    expect((await store.getLicence("seat-2"))?.expiresAt).toBe(9_000);
+  });
+
+  it("does not activate a code when its history cannot be written", async () => {
+    const { db, store } = setup();
+    await store.saveLicence({
+      licenceId: "lic-1",
+      kind: "full",
+      emailHash: null,
+      machineHash: null,
+      issuedAt: 1,
+      startsAt: 1,
+      expiresAt: null,
+      updatesUntil: null,
+      redeemCodeHash: "code-1",
+    });
+    db.exec("DROP TABLE licence_event");
+    await expect(store.bindRedeemCode("code-1", "pc-a", 10)).rejects.toThrow();
+    expect((await store.getLicence("lic-1"))?.machineHash).toBeNull();
   });
 
   it("enforces pending code attempt lockout, counts rate hits, stores feedback/consents, and prunes", async () => {

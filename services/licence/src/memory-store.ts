@@ -1,8 +1,11 @@
 import type {
+  ActivationSummary,
   AdminEvent,
   ConsentRecord,
   FeedbackRecord,
+  LicenceEvent,
   LicenceRecord,
+  LicenceUsage,
   LicenceStore,
   PendingCode,
   TesterSummary,
@@ -24,8 +27,10 @@ export class MemoryStore implements LicenceStore {
   private readonly codes = new Map<string, PendingCode>();
   private readonly hits = new Map<string, number>();
   private readonly usage = new Map<string, number>();
+  private readonly beforeTrial = new Map<string, number | null>();
   private readonly claimedEmails = new Set<string>();
   private readonly claimedMachines = new Set<string>();
+  private readonly events: (LicenceEvent & { licenceId: string })[] = [];
   readonly adminEvents: AdminEvent[] = [];
   private readonly feedback: FeedbackRecord[] = [];
   private readonly consents: ConsentRecord[] = [];
@@ -41,28 +46,80 @@ export class MemoryStore implements LicenceStore {
     return record ? { ...record } : null;
   }
 
-  async bindRedeemCode(codeHash: string, machineHash: string): Promise<LicenceRecord | null> {
-    const record = [...this.licences.values()].find(
-      (l) => l.redeemCodeHash === codeHash && (l.machineHash ?? machineHash) === machineHash,
-    );
+  /** Only the D1 store sells. */
+  async purchaseOf(): Promise<string | null> {
+    return null;
+  }
+
+  async bindRedeemCode(
+    codeHash: string,
+    machineHash: string,
+    at: number,
+  ): Promise<LicenceRecord | null> {
+    const record = [...this.licences.values()].find((l) => l.redeemCodeHash === codeHash);
     if (!record) return null;
+    const { licenceId } = record;
+    if (record.machineHash !== null && record.machineHash !== machineHash) {
+      this.events.push({ licenceId, action: "refused", machineHash, at });
+      return null;
+    }
+    const action = record.machineHash === null ? "activated" : "activated_again";
+    this.events.push({ licenceId, action, machineHash, at });
     record.machineHash = machineHash;
     return { ...record };
   }
 
+  async confirmActivation(licenceId: string, machineHash: string, at: number): Promise<void> {
+    const known = this.events.some(
+      (e) => e.action === "confirmed" && e.licenceId === licenceId && e.machineHash === machineHash,
+    );
+    if (!known) this.events.push({ licenceId, action: "confirmed", machineHash, at });
+  }
+
+  async listLicenceEvents(licenceId: string): Promise<LicenceEvent[]> {
+    return this.events
+      .filter((e) => e.licenceId === licenceId)
+      .map(({ action, machineHash, at }) => ({ action, machineHash, at }))
+      .reverse();
+  }
+
+  private activation(licenceId: string): ActivationSummary {
+    const own = this.events.filter((e) => e.licenceId === licenceId);
+    const first = (action: LicenceEvent["action"]) =>
+      own.find((e) => e.action === action)?.at ?? null;
+    return {
+      activatedAt: first("activated"),
+      confirmedAt: first("confirmed"),
+      refusals: own.filter((e) => e.action === "refused").length,
+    };
+  }
+
   async saveLicence(record: LicenceRecord): Promise<void> {
+    if (record.kind === "trial" && this.licences.get(record.licenceId)?.kind !== "trial") {
+      this.beforeTrial.set(record.licenceId, null);
+    }
     this.licences.set(record.licenceId, { ...record });
   }
 
   async saveLicenceWithAudit(record: LicenceRecord, event: AdminEvent): Promise<void> {
-    this.licences.set(record.licenceId, { ...record });
+    await this.saveLicence(record);
     this.adminEvents.push({ ...event });
   }
 
-  async raiseUsage(licenceId: string, usedMs: number): Promise<number> {
-    const highest = Math.max(this.usage.get(licenceId) ?? 0, usedMs);
+  async getUsage(licenceId: string): Promise<LicenceUsage> {
+    const before = this.beforeTrial.get(licenceId);
+    return {
+      usedMs: this.usage.get(licenceId) ?? 0,
+      beforeTrialMs: before === undefined ? 0 : before,
+    };
+  }
+
+  async raiseUsage(licenceId: string, usedMs: number): Promise<LicenceUsage> {
+    const { usedMs: known, beforeTrialMs } = await this.getUsage(licenceId);
+    const highest = Math.max(known, usedMs);
     this.usage.set(licenceId, highest);
-    return highest;
+    this.beforeTrial.set(licenceId, beforeTrialMs ?? highest);
+    return this.getUsage(licenceId);
   }
 
   async createTrial(record: LicenceRecord, email: string): Promise<"created" | "conflict"> {
@@ -132,6 +189,8 @@ export class MemoryStore implements LicenceStore {
     const current = latestConsents(this.consents);
     return [...this.licences.values()].map((licence) => ({
       licence: { ...licence },
+      activation: this.activation(licence.licenceId),
+      purchaseId: null,
       email: licence.emailHash ? (this.testers.get(licence.emailHash)?.email ?? null) : null,
       feedbackCount: this.feedback.filter((f) => f.licenceId === licence.licenceId).length,
       consents: current.filter((c) => c.licenceId === licence.licenceId),

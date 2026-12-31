@@ -315,7 +315,8 @@ Bind the Next.js container to `127.0.0.1:3000:3000`, set `AUTH_URL` to the publi
 
 ## Operator runbook: reset a password or unlock an account (until module 22)
 
-There is no admin UI yet. On the host (server edition) or the PC (desktop):
+On the desktop, a lost administrator password has its own way back on the sign-in page
+(ADR-0101). Otherwise, on the host (server edition) or the PC (desktop):
 
 1. Hash the new password without putting it on a command line:
    `NEW_PW='<password>' node scripts/hash-password.mjs NEW_PW` (any machine

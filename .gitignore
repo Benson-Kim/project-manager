@@ -51,6 +51,8 @@ installers/
 
 # Licence service local deploy config and Wrangler state
 wrangler.toml
+wrangler.sandbox.toml
+wrangler.trial-test.toml
 .dev.vars
 .wrangler/
 

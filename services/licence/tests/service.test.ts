@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { adminHtml, adminScript } from "../src/admin-page";
+import { adminHtml, adminStyle } from "../src/admin-page";
+import { adminScript } from "../src/admin-script";
 import {
   DOCUMENT_AUDIENCE,
   DOCUMENT_ISSUER,
@@ -19,8 +20,11 @@ import {
   hashEmail,
   LicenceService,
   TRIAL_LENGTH,
+  MAX_REPORTED_USE,
   TRIAL_USAGE_LIMIT,
+  type TrialTerms,
 } from "../src/service";
+import { trialTerms } from "../src/worker";
 
 const DAY = 86_400_000;
 const START = Date.UTC(2026, 10, 17);
@@ -37,6 +41,7 @@ async function setup(
     readToken?: string;
     strictClientIp?: boolean;
     healthCacheMs?: number;
+    trial?: TrialTerms;
   } = {},
 ) {
   const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
@@ -57,6 +62,7 @@ async function setup(
     clock,
     signer,
     mailTimeoutMs: options.mailTimeoutMs,
+    trial: options.trial,
   });
   const logged: Record<string, unknown>[] = [];
   const handle = createHandler({
@@ -67,7 +73,7 @@ async function setup(
     healthCacheMs: options.healthCacheMs,
     now: () => clock.at,
     log: (event) => void logged.push(event),
-    adminPage: { html: adminHtml, script: `(${adminScript.toString()})();` },
+    adminPage: { html: adminHtml, style: adminStyle, script: `(${adminScript.toString()})();` },
   });
 
   async function call(path: string, body: unknown, headers: Record<string, string> = {}) {
@@ -407,6 +413,46 @@ describe("licence service", () => {
     ]);
   });
 
+  it("starts a trial on a PC that holds a one-off licence, and only there", async () => {
+    const t = await setup();
+    const toTrial = async (licenceId: string) =>
+      (await t.admin("/v1/admin/convert", { licenceId, kind: "trial", confirm: licenceId })).status;
+    const { licenceId, code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as {
+      licenceId: string;
+      code: string;
+    };
+    expect(await toTrial(licenceId)).toBe(409);
+    await t.call("/v1/licence/redeem", { code, machineHash: machineA });
+    t.clock.at += 3 * DAY;
+    expect(await toTrial(licenceId)).toBe(200);
+    const again = await t.call("/v1/licence/redeem", { code, machineHash: machineA });
+    expect(await t.open(again.body)).toMatchObject({
+      kind: "trial",
+      startsAt: START + 3 * DAY,
+      expiresAt: START + 17 * DAY,
+      usageLimitMs: TRIAL_USAGE_LIMIT,
+    });
+    t.clock.at += DAY;
+    expect(await toTrial(licenceId)).toBe(409);
+    expect((await t.admin("/v1/admin/convert", { licenceId, kind: "full" })).status).toBe(200);
+  });
+
+  it("starts no trial unless the request names the licence a second time", async () => {
+    const t = await setup();
+    const { licenceId, code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as {
+      licenceId: string;
+      code: string;
+    };
+    await t.call("/v1/licence/redeem", { code, machineHash: machineA });
+    for (const confirm of [undefined, "", licenceId.slice(0, 8), "x".repeat(22)]) {
+      const reply = await t.admin("/v1/admin/convert", { licenceId, kind: "trial", confirm });
+      expect(reply).toEqual({ status: 400, body: { error: "not_confirmed" } });
+    }
+    expect((await t.store.getLicence(licenceId))?.kind).toBe("full");
+    const refusal = { licenceId, kind: "trial", refused: 400 };
+    expect(t.store.adminEvents.at(-1)?.detail).toBe(JSON.stringify(refusal));
+  });
+
   it("binds a redeem code to the first machine that uses it", async () => {
     const t = await setup();
     const { code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as { code: string };
@@ -421,6 +467,37 @@ describe("licence service", () => {
     });
     expect((await t.call("/v1/licence/redeem", { code, machineHash: machineB })).status).toBe(400);
     expect((await t.call("/v1/licence/redeem", { code, machineHash: machineA })).status).toBe(200);
+  });
+
+  it("shows the admin when a code was activated, refused and confirmed by the PC", async () => {
+    const t = await setup();
+    const { licenceId, code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as {
+      licenceId: string;
+      code: string;
+    };
+    const history = async () =>
+      ((await t.admin("/v1/admin/history", { licenceId })).body.events as { action: string }[]).map(
+        (e) => e.action,
+      );
+    const document = (await t.call("/v1/licence/redeem", { code, machineHash: machineA })).body;
+    const checkIn = { licenceId, machineHash: machineA, nonce: "n".repeat(24) };
+    const forged = await t.call("/v1/checkin", { ...checkIn, usedMs: 0, proof: "A".repeat(43) });
+    expect(forged.status).not.toBe(200);
+    expect(await history()).toEqual(["activated"]);
+
+    t.clock.at += 1000;
+    expect((await t.checkInCall(document, { ...checkIn, usedMs: 0 })).status).toBe(200);
+    await t.call("/v1/licence/redeem", { code, machineHash: machineB });
+    expect(await history()).toEqual(["refused", "confirmed", "activated"]);
+    const { testers } = (await t.admin("/v1/admin/testers", {})).body as {
+      testers: { activation: unknown }[];
+    };
+    expect(testers[0]!.activation).toEqual({
+      activatedAt: START,
+      confirmedAt: START + 1000,
+      refusals: 1,
+    });
+    expect((await t.call("/v1/admin/history", { licenceId })).status).toBe(401);
   });
 
   it("binds a redeem code to one machine when two redeem it at the same moment", async () => {
@@ -492,7 +569,7 @@ describe("licence service HTTP surface", () => {
     const handle = createHandler({
       service: t.service,
       adminToken: "short",
-      adminPage: { html: "", script: "" },
+      adminPage: { html: "", style: "", script: "" },
     });
     const response = await handle(
       new Request("https://licence.test/v1/admin/testers", {
@@ -545,10 +622,81 @@ describe("licence service HTTP surface", () => {
     expect(page.headers.get("x-frame-options")).toBe("DENY");
     const html = await page.text();
     expect(html).not.toMatch(/<script>|<style|\sstyle=|\son[a-z]+=/i);
+    const style = await t.handle(new Request("https://licence.test/admin.css"));
+    expect(style.headers.get("content-type")).toContain("text/css");
+    expect(await style.text()).not.toMatch(/url\((?!"\/admin-assets\/)|@import/);
     const script = await (await t.handle(new Request("https://licence.test/admin.js"))).text();
     expect(script).not.toMatch(
       /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|localStorage|sessionStorage/,
     );
+  });
+});
+
+describe("a short test trial", () => {
+  const HOUR = 3_600_000;
+  const short = { lengthMs: 2 * DAY, usageLimitMs: 8 * HOUR };
+
+  it("signs the configured length and hours into the licence", async () => {
+    const t = await setup({ trial: short });
+    const licence = await t.open((await t.trial()).body);
+    expect(licence.expiresAt).toBe(START + 2 * DAY);
+    expect(licence.usageLimitMs).toBe(8 * HOUR);
+  });
+
+  it("records no more than the configured hours", async () => {
+    const t = await setup({ trial: short });
+    const doc = (await t.trial()).body;
+    const { licenceId } = (await t.open(doc)) as { licenceId: string };
+    const res = await t.checkInCall(doc, {
+      licenceId,
+      machineHash: machineA,
+      nonce: "n".repeat(24),
+      usedMs: 9 * HOUR,
+    });
+    expect(res.status).toBe(200);
+    expect((await t.open(res.body)).usedMs).toBe(8 * HOUR);
+  });
+
+  it("still lets a PC with a longer, older trial check in", async () => {
+    const t = await setup({ trial: short });
+    const doc = (await t.trial()).body;
+    const { licenceId } = (await t.open(doc)) as { licenceId: string };
+    const res = await t.checkInCall(doc, {
+      licenceId,
+      machineHash: machineA,
+      nonce: "m".repeat(24),
+      usedMs: 100 * HOUR,
+    });
+    expect(res.status).toBe(200);
+    const reply = await t.open(res.body);
+    expect(reply.usedMs).toBe(8 * HOUR);
+    expect((await t.open(reply.licence)).usageLimitMs).toBe(8 * HOUR);
+  });
+});
+
+describe("trial settings on the worker", () => {
+  it("defaults to 14 days and 112 hours", () => {
+    expect(trialTerms({})).toEqual({ lengthMs: TRIAL_LENGTH, usageLimitMs: TRIAL_USAGE_LIMIT });
+    expect(trialTerms({ TRIAL_DAYS: " ", TRIAL_HOURS: "" })).toEqual({
+      lengthMs: TRIAL_LENGTH,
+      usageLimitMs: TRIAL_USAGE_LIMIT,
+    });
+  });
+
+  it("reads days and hours, fractions included", () => {
+    expect(trialTerms({ TRIAL_DAYS: "2", TRIAL_HOURS: "8" })).toEqual({
+      lengthMs: 2 * DAY,
+      usageLimitMs: 8 * 3_600_000,
+    });
+    expect(trialTerms({ TRIAL_HOURS: "0.25" }).usageLimitMs).toBe(15 * 60_000);
+  });
+
+  it.each(["0", "-1", "abc", "Infinity", "9999"])("refuses TRIAL_DAYS=%s", (value) => {
+    expect(() => trialTerms({ TRIAL_DAYS: value })).toThrow("TRIAL_DAYS");
+  });
+
+  it.each(["0", "-8", "eight", "10000"])("refuses TRIAL_HOURS=%s", (value) => {
+    expect(() => trialTerms({ TRIAL_HOURS: value })).toThrow("TRIAL_HOURS");
   });
 });
 
@@ -815,7 +963,7 @@ describe("licence service hardening", () => {
     }
   });
 
-  it("caps checkin usedMs at TRIAL_USAGE_LIMIT (112h) in both handler and service", async () => {
+  it("refuses an impossible usedMs and records no more than the trial allows", async () => {
     const t = await setup();
     const trialRes = await t.trial();
     const { licenceId } = (await t.open(trialRes.body)) as { licenceId: string };
@@ -826,7 +974,7 @@ describe("licence service hardening", () => {
           licenceId,
           machineHash: machineA,
           nonce,
-          usedMs: TRIAL_USAGE_LIMIT + 1,
+          usedMs: MAX_REPORTED_USE + 1,
           proof: "p".repeat(43),
         })
       ).status,
@@ -834,7 +982,7 @@ describe("licence service hardening", () => {
 
     const proof = await t.proofFor(
       trialRes.body,
-      `checkin:${licenceId}:${machineA}:${nonce}:${TRIAL_USAGE_LIMIT}`,
+      `checkin:${licenceId}:${machineA}:${nonce}:${TRIAL_USAGE_LIMIT * 2}`,
     );
     const out = await t.service.checkIn(licenceId, machineA, nonce, TRIAL_USAGE_LIMIT * 2, proof);
     expect(out.ok).toBe(true);

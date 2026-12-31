@@ -580,3 +580,25 @@ exit 7
     expect(report?.files).not.toContain("SQLEXPR_x64_ENU.exe");
   }, 60_000);
 });
+
+describe("the approval-only run", () => {
+  it("proves elevation and ends before anything on the PC is changed", () => {
+    const script = fs
+      .readFileSync(path.join(process.cwd(), "electron", "setup", "provision.ps1"), "utf8")
+      .replace(/\r\n/g, "\n");
+    const main = script.slice(script.indexOf("$exitCode = 0\ntry {"));
+    const elevated = main.indexOf("'Provisioning must run as administrator.'");
+    const start = main.indexOf("  if ($ApprovalOnly) {");
+    const end = main.indexOf("exit 0", start);
+    expect(elevated).toBeGreaterThan(0);
+    expect(start).toBeGreaterThan(elevated);
+    expect(end).toBeLessThan(main.indexOf("=== Provisioning start"));
+    const calls = main.slice(start, end).match(/\b[A-Z][a-z]+-[A-Z][A-Za-z]+/g) ?? [];
+    expect([...new Set(calls)].sort()).toEqual([
+      "Enable-FileLogging",
+      "Test-Path",
+      "Test-TrustedAdminOwner",
+      "Write-Log",
+    ]);
+  });
+});

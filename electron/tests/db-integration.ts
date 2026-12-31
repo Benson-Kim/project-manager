@@ -12,7 +12,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { ensureAdminAccount, type Argon2Like } from "../admin-account";
+import { ensureAdminAccount, resetAdminPassword, type Argon2Like } from "../admin-account";
 import { backupDatabase, latestBackup, restoreDatabase } from "../backup";
 import { connect, quoteName, type DbTarget } from "../db";
 import { applyDatabaseSchema, retargetDatabase, splitBatches } from "../db-apply";
@@ -166,7 +166,7 @@ async function main() {
     });
 
     await test("admin account: created once with a verifiable argon2id hash, recreated only when none is active", async () => {
-      const pwd = await ensureAdminAccount(target, argon2, log);
+      const pwd = (await ensureAdminAccount(target, argon2, log))?.password;
       assert.ok(pwd && /^[A-Za-z0-9]{4}(-[A-Za-z0-9]{4}){3}$/.test(pwd));
       const hash = await scalar<string>(
         "SELECT PasswordHash FROM auth.[User] WHERE Username = N'admin'",
@@ -178,13 +178,33 @@ async function main() {
         ),
         true,
       );
-      assert.equal(
-        await ensureAdminAccount(target, argon2, log),
-        null,
-        "not recreated when present",
+
+      const again = await ensureAdminAccount(target, argon2, log);
+      assert.equal(again?.replaced, true, "nobody has signed in: the next start makes a new one");
+      const adminHash = () =>
+        scalar<string>("SELECT PasswordHash FROM auth.[User] WHERE Username = N'admin'");
+      assert.ok(await argon2.verify(await adminHash(), again!.password));
+      assert.equal(await argon2.verify(await adminHash(), pwd!), false, "the first one is dead");
+
+      const adminId = await scalar<number>(
+        "SELECT UserId FROM auth.[User] WHERE Username = N'admin'",
       );
+      await exec(`EXEC dbo.usp_User_RecordLoginAttempt @UserId = ${adminId}, @Success = 0`);
+      assert.ok(await ensureAdminAccount(target, argon2, log), "a failed attempt is no sign-in");
+      await exec(`EXEC dbo.usp_User_RecordLoginAttempt @UserId = ${adminId}, @Success = 1`);
+      assert.equal(await ensureAdminAccount(target, argon2, log), null, "never after a sign-in");
+
+      const recovered = await resetAdminPassword(target, argon2, log);
+      assert.ok(await argon2.verify(await adminHash(), recovered));
+      assert.equal(
+        await scalar<boolean>(
+          "SELECT MustChangePassword FROM auth.[User] WHERE Username = N'admin'",
+        ),
+        true,
+      );
+      assert.equal(await ensureAdminAccount(target, argon2, log), null, "never after a recovery");
       await exec("UPDATE auth.[User] SET IsActive = 0 WHERE Username = N'admin'");
-      const pwd2 = await ensureAdminAccount(target, argon2, log);
+      const pwd2 = (await ensureAdminAccount(target, argon2, log))?.password;
       assert.ok(pwd2, "recreated when no administrator is active");
       const hash2 = await scalar<string>(
         "SELECT PasswordHash FROM auth.[User] WHERE Username = N'admin'",

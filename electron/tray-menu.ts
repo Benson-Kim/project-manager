@@ -2,7 +2,7 @@ import type { MenuItemConstructorOptions } from "electron";
 
 /**
  * What the tray can do. Passwords are deliberately absent: anyone at the PC can open the
- * tray, so account recovery stays with an administrator (docs/SECURITY.md, operator runbook).
+ * tray. A lost administrator password is replaced from the sign-in page (ADR-0101).
  */
 export interface TrayActions {
   open(): void;

@@ -119,7 +119,7 @@ function assess(
   const changesAt =
     licence?.kind === "trial"
       ? Math.min(licence.expiresAt ?? Infinity, (lastServerTime ?? Infinity) + OFFLINE_GRACE)
-      : Infinity;
+      : (licence?.expiresAt ?? Infinity);
   return {
     status,
     changesAt,

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
+import { AdminPasswordHelp } from "./admin-password-help";
 import { ClearPendingLink } from "./clear-pending-link";
 import { LoginForm } from "./login-form";
 
@@ -35,6 +36,7 @@ export default async function LoginPage({
       ) : null}
       <ClearPendingLink />
       <LoginForm />
+      <AdminPasswordHelp />
     </main>
   );
 }

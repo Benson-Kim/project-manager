@@ -392,10 +392,11 @@ that Windows account only; the database and backups stay (client data). To remov
   uploaded (edited, deleted, quarantined by antivirus, or a disk error), so the
   app refuses to hand it out. Restore it from `<backup copy folder>\Uploads`
   (same `ab\cd\<hash>` path); `main.log` names the attachment.
-- Admin locked out / password lost → IT resets it with the operator runbook in
-  [SECURITY.md](SECURITY.md#operator-runbook-reset-a-password-or-unlock-an-account-until-module-22),
-  connecting as a Windows administrator. The tray has no password reset, on
-  purpose: it needs no sign-in, so anyone at the PC could have become admin.
+- Admin locked out / password lost → *Lost the administrator password?* on the sign-in
+  page makes a new one after a Windows administrator approves (ADR-0101). If nobody has
+  signed in yet, opening Modulus again is enough: it shows a new password. For any other
+  account, an administrator resets it in Settings > Users. The tray has no password
+  reset, on purpose: anyone at the PC can open it.
 - An update notice keeps coming back, or every update downloads ~400 MB →
   `main.log` shows each download's size (a line "Full: …, To download: …"), and
   its `[updater]` lines say what happened at *Restart and update*. *Update not

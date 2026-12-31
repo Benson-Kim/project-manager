@@ -152,6 +152,26 @@ describe("licence policy", () => {
     ).toBe("reconnect");
   });
 
+  it("runs a subscription to its end date, offline or not, but only on a trusted clock", () => {
+    const paid = {
+      ...base,
+      licence: { ...full, expiresAt: START + 37 * DAY },
+      lastServerTime: START,
+    };
+    expect(evaluate({ ...paid, now: START + 36 * DAY })).toBe("active");
+    expect(evaluate({ ...paid, now: START + 37 * DAY })).toBe("expired");
+    expect(evaluate({ ...paid, now: START + DAY, markTrusted: false })).toBe("reconnect");
+    expect(
+      evaluate({
+        ...base,
+        licence: full,
+        lastServerTime: null,
+        now: START + 999 * DAY,
+        markTrusted: false,
+      }),
+    ).toBe("active");
+  });
+
   it("does not give back trial days when the clock is set back", () => {
     const mark = START + 14 * DAY + 1;
     const now = trustedNow({

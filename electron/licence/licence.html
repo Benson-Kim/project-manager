@@ -94,7 +94,8 @@
         cursor: pointer;
         white-space: nowrap;
       }
-      button:disabled {
+      button:disabled,
+      button[aria-disabled="true"] {
         opacity: 0.6;
         cursor: default;
       }
@@ -113,7 +114,7 @@
   <body>
     <section id="activation">
       <h1>Licence</h1>
-      <p id="status"></p>
+      <p id="status" tabindex="-1"></p>
       <button id="reconnect" type="button" hidden>Try again</button>
       <div id="start" hidden>
         <h2>Start a trial</h2>
@@ -142,8 +143,7 @@
                 name="code"
                 type="text"
                 inputmode="numeric"
-                maxlength="6"
-                pattern="[0-9]{6}"
+                maxlength="64"
                 autocomplete="one-time-code"
                 required
               />
@@ -151,6 +151,10 @@
             <button type="submit">Start trial</button>
           </div>
         </form>
+      </div>
+      <div id="buy" hidden>
+        <h2>Buy a licence</h2>
+        <button id="buy-button" type="button">Buy online</button>
       </div>
       <h2>Licence code</h2>
       <form id="redeem">
@@ -161,7 +165,7 @@
               id="redeem-code"
               name="code"
               type="text"
-              maxlength="22"
+              maxlength="64"
               spellcheck="false"
               required
             />

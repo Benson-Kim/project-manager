@@ -267,7 +267,13 @@ export function evaluate(input: {
   if (!input.enforce) return "off";
   const { licence } = input;
   if (!licence || licence.machineHash !== input.machineHash) return "unlicensed";
-  if (licence.kind !== "trial") return "active";
+  if (licence.kind !== "trial") {
+    // A subscription, or a refunded purchase: paid for up to its end date, so being offline until
+    // then is fine, but the date needs a clock that cannot be set back.
+    if (licence.expiresAt === null) return "active";
+    if (input.now >= licence.expiresAt) return "expired";
+    return input.markTrusted ? "active" : "reconnect";
+  }
   if (licence.expiresAt === null) return "unlicensed";
   if (input.now >= licence.expiresAt || input.usedMs >= usageLimit(licence)) return "expired";
   if (

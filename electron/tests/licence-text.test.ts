@@ -53,6 +53,14 @@ describe("licence status text", () => {
       "Free licence. Updates until 2027-11-17.",
     ],
     [view({ kind: "full" }), "Licensed."],
+    [
+      view({ kind: "full", expiresAt: Date.UTC(2027, 0, 23) }),
+      "Subscription active. This PC must go online by 2027-01-23 to renew it.",
+    ],
+    [
+      view({ kind: "full", expiresAt: NOW + 5 * DAY }),
+      `Subscription: 5 days left. This PC must go online by ${new Date(NOW + 5 * DAY).toISOString().slice(0, 10)} to renew it.`,
+    ],
     [view({ status: "expired" }), "Your trial has ended. You can still view and export your work."],
     [
       view({ status: "expired", kind: "full" }),
@@ -72,11 +80,13 @@ describe("licence status text", () => {
 describe("licence reason text", () => {
   it.each([
     ["offline", "Couldn't reach the licence service. Check the connection and try again."],
-    ["failed", "Couldn't reach the licence service. Check the connection and try again."],
+    ["failed", "That didn't work. Try again in a moment."],
     ["invalid_code", "That code didn't work."],
     ["invalid_input", "That code didn't work."],
     ["rate_limited", "Too many tries. Wait a few minutes."],
+    ["too_soon", "Wait a moment, then try again."],
     ["already_licensed", "This PC already has a licence."],
+    ["unknown_licence", "The licence service does not recognise this licence. Contact support."],
     ["forbidden", "Something went wrong."],
     ["anything-else", "Something went wrong."],
   ])("maps %s", (reason, text) => {

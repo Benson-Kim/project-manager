@@ -184,6 +184,36 @@ export const desktopBackup = {
   close: "OK",
 } as const;
 
+export const desktopAdmin = {
+  title: "Administrator sign-in",
+  welcome: "Welcome. Save this administrator password now.",
+  replaced: "Nobody has signed in yet, so here is a new administrator password.",
+  restored: "The restored data had no active administrator, so one was created.",
+  recovered: "Here is the new administrator password.",
+  credentials: (username: string, password: string) =>
+    `Username:  ${username}\nPassword:  ${password}`,
+  copied: "Copied. Paste it somewhere safe before you continue.",
+  onlyThisOne: "Only this password works. Earlier ones have stopped working.",
+  chooseOwn: "You choose your own password when you sign in.",
+  copyPassword: "Copy password",
+  next: "Continue",
+  savedQuestion: "Have you saved the password?",
+  savedDetail: "Modulus does not keep a copy. You need it to sign in.",
+  showAgain: "Show it again",
+  saved: "Yes, I have saved it",
+  lost: "Lost the administrator password?",
+  recoverQuestion: "Make a new administrator password?",
+  recoverApproval: "Windows will ask an administrator of this PC to approve it.",
+  recoverEffect: "The account “admin” is signed out everywhere. Its calendar links stop working.",
+  recoverKept: "Your data is kept.",
+  recoverOthers: "For any other account, ask a Modulus administrator.",
+  recoverContinue: "Continue",
+  cancel: "Cancel",
+  declined: "The password was not changed.",
+  declinedDetail: "An administrator of this PC has to approve it. Ask whoever manages this PC.",
+  recoverFailed: "A new password could not be made.",
+} as const;
+
 export const desktopDatabase = {
   title: "Connection to your data",
   repair: "Repair connection",
@@ -462,6 +492,7 @@ export const commonMessages = {
   errors,
   auth,
   desktopBackup,
+  desktopAdmin,
   desktopDatabase,
   pageHistory,
   feedback,

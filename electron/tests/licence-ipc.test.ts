@@ -8,7 +8,7 @@ const done = { ok: true, status: "active" } as const;
 function setup(
   overrides: Record<string, unknown> = {},
   onChanged = vi.fn(),
-  opts: { cooldownMs?: number; now?: () => number } = {},
+  opts: { cooldownMs?: number; now?: () => number; openBuyPage?: () => Promise<void> } = {},
 ) {
   const handlers = new Map<
     string,
@@ -37,6 +37,7 @@ function setup(
     onChanged,
     cooldownMs: opts.cooldownMs ?? 0,
     now: opts.now,
+    openBuyPage: opts.openBuyPage,
   });
   const call = (channel: string, input?: unknown, sender: unknown = WINDOW) =>
     handlers.get(channel)!({ sender }, input);
@@ -84,6 +85,7 @@ describe("licence IPC", () => {
     const { call, onChanged } = setup({
       verifyTrial: vi.fn(async () => refused),
       redeem: vi.fn(async () => Promise.reject(new Error("offline"))),
+      checkIn: vi.fn(async () => "reconnect"),
     });
     expect(await call(LICENCE_CHANNELS.trialVerify, verify)).toEqual(refused);
     expect(await call(LICENCE_CHANNELS.trialVerify, { ...verify, code: "12345a" })).toEqual(
@@ -93,7 +95,7 @@ describe("licence IPC", () => {
     expect(await call(LICENCE_CHANNELS.redeem, redeem)).toEqual({ ok: false, reason: "failed" });
     expect(await call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" })).toEqual(done);
     expect(await call(LICENCE_CHANNELS.feedbackSend, { body: "Works" })).toEqual(done);
-    expect(await call(LICENCE_CHANNELS.reconnect)).toEqual({ ok: true, status: "active" });
+    expect(await call(LICENCE_CHANNELS.reconnect)).toEqual({ ok: true, status: "reconnect" });
     expect(onChanged).not.toHaveBeenCalled();
   });
 
@@ -170,6 +172,15 @@ describe("licence IPC", () => {
     expect(manager.setConsent).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the buy page only when there is one, and never takes an address from the window", async () => {
+    expect(await setup().call(LICENCE_CHANNELS.buy)).toEqual({ ok: false, reason: "offline" });
+    const openBuyPage = vi.fn(async () => undefined);
+    const { call } = setup({}, vi.fn(), { openBuyPage });
+    expect(await call(LICENCE_CHANNELS.state)).toMatchObject({ canBuy: true });
+    expect(await call(LICENCE_CHANNELS.buy, { url: "https://evil.test" })).toEqual({ ok: true });
+    expect(openBuyPage).toHaveBeenCalledExactlyOnceWith();
+  });
+
   it("reports state and reconnect results", async () => {
     const { call } = setup();
     expect(await call(LICENCE_CHANNELS.state)).toEqual({
@@ -180,8 +191,32 @@ describe("licence IPC", () => {
       updatesUntil: null,
       now: 1_800_000_000_000,
       allowance: null,
+      canBuy: false,
     });
     expect(await call(LICENCE_CHANNELS.reconnect)).toEqual({ ok: true, status: "active" });
+  });
+
+  it.each([
+    ["active", 1],
+    ["expired", 0],
+  ] as const)(
+    "announces a reconnect that leaves the licence %s %i times",
+    async (status, times) => {
+      const { call, onChanged } = setup({ checkIn: vi.fn(async () => status) });
+      await call(LICENCE_CHANNELS.reconnect);
+      expect(onChanged).toHaveBeenCalledTimes(times);
+    },
+  );
+
+  it("says why a reconnect got no answer, rather than that it went through", async () => {
+    const checkIn = vi.fn(async (failed?: (reason: string) => void) => {
+      failed?.("unknown_licence");
+      return "expired" as const;
+    });
+    expect(await setup({ checkIn }).call(LICENCE_CHANNELS.reconnect)).toEqual({
+      ok: false,
+      reason: "unknown_licence",
+    });
   });
 
   it("logs an unexpected error and replies failed", async () => {
@@ -218,7 +253,7 @@ describe("licence IPC", () => {
     const p1 = call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" });
     expect(await call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" })).toEqual({
       ok: false,
-      reason: "rate_limited",
+      reason: "too_soon",
     });
     // Concurrent call on another mutating channel queues behind p1.
     const p2 = call(LICENCE_CHANNELS.redeem, redeem);

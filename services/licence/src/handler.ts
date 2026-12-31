@@ -1,5 +1,8 @@
+import { buyCsp } from "./buy-page";
 import { sameSecret } from "./crypto";
-import { TRIAL_USAGE_LIMIT, type LicenceService, type Outcome, type ServiceError } from "./service";
+import { verifyPaddleSignature } from "./paddle";
+import type { PurchaseService } from "./purchases";
+import { MAX_REPORTED_USE, type LicenceService, type Outcome, type ServiceError } from "./service";
 
 export type LogEvent = Record<string, string | number | boolean | null>;
 
@@ -8,7 +11,17 @@ export interface HandlerDeps {
   adminToken: string;
   readToken?: string;
   log?: (event: LogEvent) => void;
-  adminPage: { html: string; script: string };
+  adminPage: { html: string; style: string; script: string };
+  /** Selling through Paddle; left out, the buy page and the webhook do not exist. */
+  paddle?: {
+    purchases: PurchaseService;
+    webhookSecret: string;
+    buyPage: { html: string; script: string };
+  };
+  /** Selling is set up but broken: its routes answer 503, so that Paddle sends its events again. */
+  sellingBroken?: boolean;
+  /** Settings the owner has to fix, shown on the admin page. */
+  warnings?: readonly string[];
   strictClientIp?: boolean;
   healthCacheMs?: number;
   now?: () => number;
@@ -19,6 +32,7 @@ type Route = (body: Body, client: string | null) => Promise<Response>;
 type Scope = "read" | "mint";
 
 const MAX_BODY = 16_384;
+const MAX_WEBHOOK_BODY = 524_288;
 const MAX_IP_LENGTH = 45;
 const DEFAULT_HEALTH_CACHE_MS = 30_000;
 const utf8Decoder = new TextDecoder();
@@ -61,6 +75,7 @@ const PATTERNS = {
   machineHash: /^[0-9a-f]{64}$/,
   code: /^\d{6}$/,
   id: /^[A-Za-z0-9_-]{22}$/,
+  purchase: /^(txn|sub)_[a-z0-9]{26}$/,
   nonce: /^[A-Za-z0-9_-]{16,64}$/,
   version: /^[0-9A-Za-z.+-]{1,32}$/,
   proof: /^[A-Za-z0-9_-]{43}$/,
@@ -72,6 +87,7 @@ const STATUS: Record<ServiceError, number> = {
   rate_limited: 429,
   unknown_licence: 404,
   not_found: 404,
+  not_convertible: 409,
   mail_unavailable: 503,
 };
 
@@ -84,8 +100,6 @@ const SECURITY_HEADERS = {
   "referrer-policy": "no-referrer",
 };
 
-const MAX_USED_MS = TRIAL_USAGE_LIMIT;
-
 class InvalidRequest extends Error {}
 
 function json(status: number, body: unknown): Response {
@@ -94,6 +108,15 @@ function json(status: number, body: unknown): Response {
     headers: { ...SECURITY_HEADERS, "content-type": "application/json; charset=utf-8" },
   });
 }
+
+function sellingUnavailable(): Response {
+  return new Response("Buying is not available right now. Please try again later.", {
+    status: 503,
+    headers: { ...SECURITY_HEADERS, "content-type": "text/plain; charset=utf-8" },
+  });
+}
+
+const SELLING_PATHS = ["/v1/paddle/webhook", "/buy", "/buy.js"];
 
 function reply<T>(outcome: Outcome<T>): Response {
   return outcome.ok
@@ -139,15 +162,15 @@ function exact(body: Body, fields: readonly string[]): void {
   for (const key of Object.keys(body)) if (!fields.includes(key)) throw new InvalidRequest(key);
 }
 
-async function readLimitedText(request: Request): Promise<string> {
+async function readLimitedText(request: Request, max = MAX_BODY): Promise<string> {
   const declared = request.headers.get("content-length");
   if (declared !== null) {
     const length = Number(declared);
-    if (Number.isFinite(length) && length > MAX_BODY) throw new InvalidRequest("size");
+    if (Number.isFinite(length) && length > max) throw new InvalidRequest("size");
   }
   if (!request.body) {
     const raw = await request.text();
-    if (raw.length > MAX_BODY) throw new InvalidRequest("size");
+    if (raw.length > max) throw new InvalidRequest("size");
     return raw;
   }
   const reader = request.body.getReader();
@@ -159,7 +182,7 @@ async function readLimitedText(request: Request): Promise<string> {
       if (done) break;
       if (!value) continue;
       total += value.byteLength;
-      if (total > MAX_BODY) {
+      if (total > max) {
         await reader.cancel().catch(() => undefined);
         throw new InvalidRequest("size");
       }
@@ -234,7 +257,7 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
             match(b, "licenceId", PATTERNS.id),
             match(b, "machineHash", PATTERNS.machineHash),
             match(b, "nonce", PATTERNS.nonce),
-            duration(b, "usedMs", MAX_USED_MS),
+            duration(b, "usedMs", MAX_REPORTED_USE),
             match(b, "proof", PATTERNS.proof),
             client,
           ),
@@ -298,7 +321,13 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       scope: "read",
       run: async (b) => {
         exact(b, []);
-        return { response: json(200, { testers: await service.listTesters() }) };
+        return {
+          response: json(200, {
+            testers: await service.listTesters(),
+            trial: service.trial,
+            warnings: deps.warnings ?? [],
+          }),
+        };
       },
     },
     "/v1/admin/feedback": {
@@ -312,15 +341,33 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
         };
       },
     },
+    "/v1/admin/history": {
+      scope: "read",
+      run: async (b) => {
+        exact(b, ["licenceId"]);
+        return {
+          response: json(200, {
+            events: await service.listLicenceEvents(match(b, "licenceId", PATTERNS.id)),
+          }),
+        };
+      },
+    },
     "/v1/admin/convert": {
       scope: "mint",
       run: async (b, client, scope) => {
-        exact(b, ["licenceId", "kind"]);
-        const outcome = await service.convert(
-          match(b, "licenceId", PATTERNS.id),
-          oneOf(b, "kind", kinds),
-          { action: "/v1/admin/convert", scope, client, detail: auditDetail(b) },
-        );
+        exact(b, ["licenceId", "kind", "confirm"]);
+        const licenceId = match(b, "licenceId", PATTERNS.id);
+        const kind = oneOf(b, "kind", [...kinds, "trial"] as const);
+        // A trial ends a licence's full use, so the request has to name the licence a second time.
+        if (kind === "trial" && b.confirm !== licenceId) {
+          return { response: json(400, { error: "not_confirmed" }) };
+        }
+        const outcome = await service.convert(licenceId, kind, {
+          action: "/v1/admin/convert",
+          scope,
+          client,
+          detail: auditDetail(b),
+        });
         return { response: reply(outcome), audited: outcome.ok };
       },
     },
@@ -335,6 +382,15 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
           detail: auditDetail(b),
         });
         return { response: reply(outcome), audited: outcome.ok };
+      },
+    },
+    "/v1/admin/purchase/resend": {
+      scope: "mint",
+      run: async (b) => {
+        exact(b, ["purchaseId"]);
+        if (deps.sellingBroken) return { response: sellingUnavailable() };
+        const sent = await deps.paddle?.purchases.resend(match(b, "purchaseId", PATTERNS.purchase));
+        return { response: sent ? json(200, {}) : json(404, { error: "not_found" }) };
       },
     },
   };
@@ -352,11 +408,19 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     return full ? "mint" : read ? "read" : null;
   }
 
-  function auditDetail(body: Body): string | null {
-    const detail: Record<string, string> = {};
+  /** `refused` is the status of a request that changed nothing, which a success never carries. */
+  function auditDetail(body: Body, refused?: number): string | null {
+    const detail: Record<string, string | number> = {};
     const id = body.licenceId;
     if (typeof id === "string" && PATTERNS.id.test(id)) detail.licenceId = id;
-    if (body.kind === "free" || body.kind === "full") detail.kind = body.kind;
+    const purchase = body.purchaseId;
+    if (typeof purchase === "string" && PATTERNS.purchase.test(purchase)) {
+      detail.purchaseId = purchase;
+    }
+    if (body.kind === "free" || body.kind === "full" || body.kind === "trial") {
+      detail.kind = body.kind;
+    }
+    if (refused !== undefined) detail.refused = refused;
     return Object.keys(detail).length > 0 ? JSON.stringify(detail) : null;
   }
 
@@ -408,27 +472,56 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
         action: pathname,
         scope,
         client,
-        detail: auditDetail(body),
+        detail: auditDetail(body, response.ok ? undefined : response.status),
       });
     }
     log({ event: "admin_action", path: pathname, scope, client, status: response.status });
     return response;
   }
 
+  async function paddleWebhook(
+    request: Request,
+    paddle: NonNullable<HandlerDeps["paddle"]>,
+  ): Promise<Response> {
+    if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
+    const raw = await readLimitedText(request, MAX_WEBHOOK_BODY);
+    const signature = request.headers.get("paddle-signature");
+    if (!(await verifyPaddleSignature(raw, signature, paddle.webhookSecret, clockNow()))) {
+      log({ event: "paddle_signature_refused" });
+      return json(401, { error: "unauthorised" });
+    }
+    let event: unknown;
+    try {
+      event = JSON.parse(raw);
+    } catch {
+      throw new InvalidRequest("json");
+    }
+    const { unlisted, ...result } = await paddle.purchases.handle(event);
+    log({ event: "paddle_event", ...result });
+    if (unlisted) {
+      log({ event: "paddle_unlisted_price", purchase: result.purchase, prices: unlisted });
+    }
+    return json(200, {});
+  }
+
   const healthCacheMs = deps.healthCacheMs ?? DEFAULT_HEALTH_CACHE_MS;
   const clockNow = deps.now ?? (() => Date.now());
   let lastHealthyAt = -Infinity;
+
+  // Selling being off does not fail the check, which is about check-ins. /buy already shows it.
+  const healthy = () =>
+    json(200, { status: "ok", ...(deps.sellingBroken && { selling: "unavailable" }) });
 
   async function health(method: string): Promise<Response> {
     if (method !== "GET") return json(405, { error: "method_not_allowed" });
     const now = clockNow();
     if (healthCacheMs > 0 && now - lastHealthyAt < healthCacheMs) {
-      return json(200, { status: "ok" });
+      return healthy();
     }
     try {
       await service.checkHealth();
       lastHealthyAt = clockNow();
-      return json(200, { status: "ok" });
+      return healthy();
     } catch (error) {
       lastHealthyAt = -Infinity;
       log({ event: "health_failed", error: error instanceof Error ? error.name : "unknown" });
@@ -443,8 +536,24 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       if (pathname === "/health") return await health(request.method);
       if (request.method === "GET" && pathname === "/admin")
         return adminAsset(deps.adminPage.html, "text/html");
+      if (request.method === "GET" && pathname === "/admin.css") {
+        return adminAsset(deps.adminPage.style, "text/css");
+      }
       if (request.method === "GET" && pathname === "/admin.js") {
         return adminAsset(deps.adminPage.script, "text/javascript");
+      }
+      if (deps.sellingBroken && SELLING_PATHS.includes(pathname)) {
+        log({ event: "selling_unavailable", path: pathname });
+        return sellingUnavailable();
+      }
+      if (deps.paddle) {
+        if (pathname === "/v1/paddle/webhook") return await paddleWebhook(request, deps.paddle);
+        if (request.method === "GET" && pathname === "/buy") {
+          return pageAsset(deps.paddle.buyPage.html, "text/html", buyCsp);
+        }
+        if (request.method === "GET" && pathname === "/buy.js") {
+          return pageAsset(deps.paddle.buyPage.script, "text/javascript", buyCsp);
+        }
       }
       const publicRoute = publicRoutes[pathname];
       const adminRoute = adminRoutes[pathname];
@@ -471,14 +580,20 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
   };
 }
 
+const adminCsp =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
 function adminAsset(body: string, type: string): Response {
+  return pageAsset(body, type, adminCsp);
+}
+
+function pageAsset(body: string, type: string, csp: string): Response {
   return new Response(body, {
     status: 200,
     headers: {
       ...SECURITY_HEADERS,
       "content-type": `${type}; charset=utf-8`,
-      "content-security-policy":
-        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      "content-security-policy": csp,
       "x-frame-options": "DENY",
     },
   });
