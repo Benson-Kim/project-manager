@@ -44,6 +44,7 @@ export interface NextServerOptions {
     publicKeys: string;
     markKey: string;
     userKey?: string;
+    kept?: boolean;
   };
   /** Per-launch 256-bit shared token checked by the local bootstrap HTTP guard. */
   desktopToken?: string;

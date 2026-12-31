@@ -58,7 +58,7 @@ CI proof: the `db:apply` job (opt-in `[db]` commit flag; automatic on develop/ma
 | 165 | Names of the built-in project fields (ADR-0104): `app.ProjectFieldLabel` (one row per renamed field of DO, DA, DAS, A1, with `RowVer`); project data unchanged. Procs: `project-field-label/usp_ProjectFieldLabel_{List,Save}`. |
 | 166 | Reconnecting a calendar keeps its links (ADR-0086): `app.CalendarConnection` keeps disconnected rows (empty token, calendar id and event links preserved), adds `AccountSubjectHash`, `AccountEmailHash`, `ClientIdHash` and `LastErrorKind`, enforces at most one live row per person and provider, and lets the same account revive its row. Procs: `usp_CalendarConnection_{Delete,FindCalendar,GetForSync,ListMine,PutAway,RecordAttempt,RecordSync,Save}`, `usp_CalendarEventLink_Apply`. |
 | 167 | Deactivated accounts keep no calendar connections (ADR-0086): deletes calendar connections and event links (by cascade) for accounts already inactive or deleted, and audits each removal. Procs: `usp_CalendarConnection_{RemoveAllForUser,Save}`, `usp_User_{Deactivate,Update}`. |
-| 168 | Existing installations kept from before licence checking (ADR-0105): creates one-row `app.LicenceKept`, populated when users already exist and no checking build has written a licence row. Procs: `licence/usp_LicenceKept_{Read,Record}`. |
+| 168 | Existing installations kept from before licence checking (ADR-0105): creates one-row `app.LicenceKept`, populated when users already exist and no checking build has written a licence row. Procs: `licence/usp_LicenceKept_{Get,Record}`. |
 
 ## Stored-procedure catalogue (after module #3)
 
