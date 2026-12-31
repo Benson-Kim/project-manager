@@ -24,6 +24,8 @@ export type PictureEditor = {
   replace: (elements: readonly SceneElement[]) => void;
   /** Sends the drawing as it now is to be saved. */
   report: () => void;
+  /** Records an undo step for a newly placed picture. */
+  capture?: () => void;
   /** Whether a picture on the board is still to be stored. */
   unsaved: (value: boolean) => void;
   /** Whether a picture is being sent at this moment. */
@@ -92,6 +94,13 @@ export class BoardPictures {
   async keep(picture: Blob): Promise<string> {
     if (!this.canEdit()) throw new Error(M.readOnly);
     const upload = this.claimNewElement();
+    if (upload.original) {
+      // Excalidraw inserts pasted and dropped pictures without recording a history step, so undoing
+      // a later shape would otherwise remove the picture too.
+      setTimeout(() => {
+        if (!this.closed && !upload.failed) this.editor.capture?.();
+      });
+    }
     this.changed();
     try {
       const dataUrl = await toDataUrl(picture);

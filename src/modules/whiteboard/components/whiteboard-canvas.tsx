@@ -149,6 +149,11 @@ function picturesFrom(
           elements: elements as unknown as ReturnType<typeof api.getSceneElements>,
           captureUpdate: CaptureUpdateAction.NEVER,
         }),
+      capture: () => {
+        if (!api.getAppState().pendingImageElementId) {
+          api.updateScene({ captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+        }
+      },
     },
     () => !api.getAppState().viewModeEnabled,
     onProblem,

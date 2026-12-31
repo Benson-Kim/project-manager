@@ -63,6 +63,7 @@ function open(
     unsaved: false,
     adding: false,
     reports: 0,
+    captures: 0,
   };
   const editor: PictureEditor = {
     elements: () => state.elements,
@@ -71,6 +72,7 @@ function open(
     addFile: (file) => void (state.files[file.id] ??= { dataURL: file.dataURL }),
     replace: (next) => void (state.elements = [...next]),
     report: () => void (state.reports += 1),
+    capture: () => void (state.captures += 1),
     aspect: async () => 2,
     unsaved: (value) => void (state.unsaved = value),
     adding: (value) => void (state.adding = value),
@@ -657,4 +659,34 @@ it("fromDataUrl says a picture is missing when its bytes cannot be read", () => 
   expect(() => fromDataUrl("data:image/png;base64,%%%")).toThrow(
     messages.whiteboard.pictureMissing,
   );
+});
+
+describe("recording an undo step for a new picture", () => {
+  it("captures once on the next tick when a placeholder element is claimed", async () => {
+    fetching.mockImplementation(() => new Promise(() => {}));
+    const { state, board } = open([image("a", null)]);
+    void board.keep(picture());
+    expect(state.captures).toBe(0);
+    await wait(0);
+    expect(state.captures).toBe(1);
+    await wait(100);
+    expect(state.captures).toBe(1);
+  });
+
+  it("does not capture when the board closes before the tick", async () => {
+    fetching.mockImplementation(() => new Promise(() => {}));
+    const { state, board } = open([image("a", null)]);
+    void board.keep(picture());
+    board.close();
+    await wait(0);
+    expect(state.captures).toBe(0);
+  });
+
+  it("does not capture when the upload fails before the tick", async () => {
+    const { state, board } = open([image("a", null)]);
+    const svg = new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" });
+    await expect(board.keep(svg)).rejects.toThrow();
+    await wait(0);
+    expect(state.captures).toBe(0);
+  });
 });
