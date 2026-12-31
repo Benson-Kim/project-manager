@@ -153,4 +153,49 @@ describe("licence write guard", () => {
       .map((f) => f.path);
     expect(bad).toEqual([]);
   });
+
+  it("allows licence: read only on reads and explicitly reviewed actions", () => {
+    const READ_NAME =
+      /(?:^|\.)(?:list|get|read|search|browse|preview|choices|options|details|metrics|candidates|rights|usage|causes|healthCauses|cardDetails|deliverableOptions|packageOptions|packageColumns|addRights|team-candidates|team-candidate|task-meeting-actions|baseline-read)|\.names\.own$/;
+    const ALLOWED_MUTATIONS = new Set([
+      "calendar-sync.deleteConnection",
+      "calendar-sync.revokeFeed",
+      "project-calendar.revokeFeedToken",
+      "users.deactivate",
+      "users.reset-password",
+      "users.unlock",
+      "edit-sessions.heartbeat",
+      "escalations.dismissAlert",
+      "projects.setSectionMarkers",
+      "todo-items.setDueSoonDays",
+    ]);
+    const offenders = files.flatMap((file) =>
+      file.source
+        .split(/\baction\(\{/)
+        .slice(1)
+        .map((block) => block.split(/^\}\);/m)[0] ?? block)
+        .filter((block) => /^\s+licence:\s*"read",\s*$/m.test(block))
+        .map((block) => {
+          const match = /^\s+name:\s*(?:"([^"]+)"|`([^`]+)`),/m.exec(block);
+          return {
+            path: file.path,
+            name: (match?.[1] ?? match?.[2] ?? "").replace("${resource}", "resource"),
+          };
+        })
+        .filter(({ name }) => !name || (!READ_NAME.test(name) && !ALLOWED_MUTATIONS.has(name)))
+        .map(({ path, name }) => `${path}: ${name || "<unnamed>"}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it("gates background and callback writes on refuseIfReadOnly", () => {
+    for (const path of [
+      "app/api/calendar-sync/callback/route.ts",
+      "modules/escalations/evaluate-when-due.ts",
+      "app/api/internal/files/sweep/route.ts",
+    ]) {
+      const file = files.find((f) => f.path === path);
+      expect(file?.source, path).toMatch(/await refuseIfReadOnly\(\)/);
+    }
+  });
 });

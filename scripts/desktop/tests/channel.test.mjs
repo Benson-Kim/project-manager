@@ -43,8 +43,22 @@ describe("channelConfig", () => {
     }
   });
 
-  it("refuses enforcement outside the beta channel", () => {
-    expect(() => channelConfig({}, beta)).toThrow('only allowed with PM_CHANNEL="beta"');
+  it.each([undefined, "off"])("refuses enforcement outside beta while the release says %s", (value) => {
+    expect(() => channelConfig({}, { ...beta, client: value })).toThrow('only allowed with PM_CHANNEL="beta"');
+  });
+
+  it("refuses a client build without enforcement once the release says enforce", () => {
+    expect(() => channelConfig({}, { ...client, client: "enforce" })).toThrow('needs PM_LICENSING="enforce"');
+  });
+
+  it("allows an enforcing client build when the release says so, under the client's names", () => {
+    const built = channelConfig({}, { ...beta, client: "enforce" });
+    expect(built).toMatchObject({ beta: false, productName: "Modulus", manifest: {}, feedFile: "latest.yml" });
+  });
+
+  it("keeps a beta build as it was whatever the release says", () => {
+    expect(channelConfig({ PM_CHANNEL: "beta" }, { ...beta, client: "off" }).beta).toBe(true);
+    expect(channelConfig({ PM_CHANNEL: "beta" }, { ...beta, client: "enforce" }).beta).toBe(true);
   });
 
   it("refuses a beta build that would never expire", () => {

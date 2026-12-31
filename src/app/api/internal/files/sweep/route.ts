@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors";
 import { getFileSweepConfig } from "@/lib/files/sweep-config";
 import { SweepCooldownError } from "@/lib/files/sweep-guard";
 import { NO_STORE, retryAfter } from "@/lib/http-replies";
+import { refuseIfReadOnly } from "@/lib/licence/write-check";
 import { safeErrorMeta } from "@/lib/log";
 import { takeSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
@@ -60,6 +61,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (!uploadsEnabled()) {
       return NextResponse.json(
         { skipped: "uploads-disabled", deleted: 0, kept: 0, tempDeleted: 0 },
+        { headers: NO_STORE },
+      );
+    }
+    if (await refuseIfReadOnly()) {
+      return NextResponse.json(
+        { skipped: "read-only", deleted: 0, kept: 0, tempDeleted: 0 },
         { headers: NO_STORE },
       );
     }

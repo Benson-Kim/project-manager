@@ -2,6 +2,41 @@
 // unit test (scripts/desktop/tests/licensing.test.mjs).
 
 const { createPublicKey } = require("node:crypto");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+/** Whether the normal build checks its licence: changed only by a reviewed commit. */
+const RELEASE_FILE = join(__dirname, "release-licensing.json");
+
+function clientLicensing(text) {
+  let value;
+  try {
+    value = JSON.parse(text).client;
+  } catch {
+    value = null;
+  }
+  if (value !== "off" && value !== "enforce") {
+    throw new Error('scripts/desktop/release-licensing.json must be {"client":"off"} or {"client":"enforce"}.');
+  }
+  return value;
+}
+
+const readClientLicensing = () => clientLicensing(readFileSync(RELEASE_FILE, "utf8"));
+
+function assertClientLicensing(client, enforce) {
+  if (enforce && client !== "enforce") {
+    throw new Error(
+      'PM_LICENSING="enforce" is only allowed with PM_CHANNEL="beta", or once release-licensing.json says "enforce".',
+    );
+  }
+  if (!enforce && client === "enforce") {
+    throw new Error('release-licensing.json says "enforce", so this build needs PM_LICENSING="enforce".');
+  }
+}
+
+/** Hosts that reach no real service: names kept for testing and examples, and this PC itself. */
+const PLACEHOLDER_HOST =
+  /(^|\.)(localhost|test|example|invalid|example\.(com|net|org))$|^(127\.|0\.0\.0\.0$|\[::)/;
 
 function licensingMode(text) {
   const mode = (text || "").trim();
@@ -75,8 +110,17 @@ function licensingConfig(env) {
     if (missing.length > 0) {
       throw new Error(`An enforcing build needs ${missing.join(" and ")} set in the release settings.`);
     }
+    if (PLACEHOLDER_HOST.test(new URL(config.serviceUrl).hostname.replace(/\.$/, ""))) {
+      throw new Error("PM_LICENCE_SERVICE_URL must name a real service in an enforcing build.");
+    }
   }
   return config;
 }
 
-module.exports = { licensingConfig };
+module.exports = {
+  licensingConfig,
+  licensingMode,
+  clientLicensing,
+  readClientLicensing,
+  assertClientLicensing,
+};

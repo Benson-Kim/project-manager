@@ -93,3 +93,18 @@ describe("nextServerEnv: strict OS allowlist and machine configuration", () => {
     expect(nextServerEnv({ ...opts, sweepToken: "abc" }, 3001, {}).FILES_SWEEP_TOKEN).toBe("abc");
   });
 });
+
+describe("nextServerEnv: the mark of earlier use", () => {
+  const licence = { enforce: true, machineHash: "", publicKeys: "{}", markKey: "", kept: false };
+
+  it("is always said by the app, so a Windows variable of that name has no effect", () => {
+    const windows = { PM_LICENCE_KEPT: "1" };
+    expect(nextServerEnv(opts, 3001, windows).PM_LICENCE_KEPT).toBe("");
+    expect(nextServerEnv({ ...opts, licence }, 3001, windows).PM_LICENCE_KEPT).toBe("");
+  });
+
+  it("is passed for a kept installation", () => {
+    const env = nextServerEnv({ ...opts, licence: { ...licence, kept: true } }, 3001, {});
+    expect(env.PM_LICENCE_KEPT).toBe("1");
+  });
+});

@@ -1,3 +1,4 @@
+import { refuseIfReadOnly } from "@/lib/licence/write-check";
 import { safeErrorMeta } from "@/lib/log";
 import { evaluateEscalations } from "./repository/escalations";
 
@@ -15,16 +16,19 @@ let running: Promise<void> | null = null;
 export function evaluateEscalationsWhenDue(now: number = Date.now()): Promise<void> {
   if (running) return running;
   if (now - lastStartedAt < ESCALATION_INTERVAL_MS) return Promise.resolve();
-  lastStartedAt = now;
-  running = evaluateEscalations()
-    .then(() => undefined)
-    .catch((err) => {
+  const task = (async () => {
+    if (await refuseIfReadOnly()) return;
+    lastStartedAt = now;
+    try {
+      await evaluateEscalations();
+    } catch (err) {
       console.error("[escalations] evaluate failed:", safeErrorMeta(err));
-    })
-    .finally(() => {
-      running = null;
-    });
-  return running;
+    }
+  })().finally(() => {
+    running = null;
+  });
+  running = task;
+  return task;
 }
 
 /** Tests only. */

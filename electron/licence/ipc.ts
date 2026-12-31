@@ -1,5 +1,7 @@
 import { LICENCE_CHANNELS } from "../ipc-channels";
 import type { ConsentChoice } from "./consent";
+import type { InternetNotice } from "./internet-notice";
+import type { LicenceProblem, LicenceProblemView } from "./licence-text";
 import type { LicenceManager, LicenceReply } from "./manager";
 import type { LicenceStatus } from "./policy";
 import { licenceView } from "./view";
@@ -20,12 +22,16 @@ export interface LicenceIpcDeps {
     | "sendFeedback"
     | "setConsent"
     | "allowance"
+    | "reference"
   >;
   isLicenceWindow(sender: unknown): boolean;
+  notice: InternetNotice;
   appVersion: string;
   logError(message: string, error: unknown): void;
   /** Told the new status once a licence is installed, or Try again finds it active. */
   onChanged(status: LicenceStatus): void;
+  /** Told when Try again leaves the app without a working licence: to show it, not to remind. */
+  onRechecked(status: LicenceStatus): void;
   /** Opens the buy page in the browser; left out when this build has no licence service. */
   openBuyPage?: () => Promise<void>;
   /** Minimum interval between mutating/network IPC requests per channel (default 1000ms). */
@@ -68,6 +74,19 @@ function consentChoice(input: unknown): ConsentChoice | null {
 
 const DEFAULT_LICENCE_IPC_COOLDOWN_MS = 1_000;
 
+/** Lets the Licence window say why licensing did not start; there is nothing to enter then. */
+export function registerLicenceProblemIpc(
+  deps: Pick<LicenceIpcDeps, "handle" | "isLicenceWindow" | "appVersion"> & {
+    problem: LicenceProblem;
+  },
+): void {
+  deps.handle(LICENCE_CHANNELS.state, async (event) => {
+    if (!deps.isLicenceWindow(event.sender)) return { ok: false, reason: "forbidden" };
+    const view: LicenceProblemView = { ok: true, problem: deps.problem, version: deps.appVersion };
+    return view;
+  });
+}
+
 /** Serves the licence and feedback windows; every input is checked here before it reaches the manager. */
 export function registerLicenceIpc(deps: LicenceIpcDeps): void {
   const { manager } = deps;
@@ -109,13 +128,14 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
         return { ok: false, reason: "failed" };
       }
     });
-  const announce = (status: LicenceStatus): void => {
+  const tell = (listener: (status: LicenceStatus) => void, status: LicenceStatus): void => {
     try {
-      deps.onChanged(status);
+      listener(status);
     } catch (error) {
       deps.logError("licence change notice failed", error);
     }
   };
+  const announce = (status: LicenceStatus) => tell(deps.onChanged, status);
   const installs = async (reply: Promise<LicenceReply>): Promise<LicenceReply> => {
     const result = await reply;
     if (result.ok) announce(result.status);
@@ -123,7 +143,18 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
   };
 
   on(LICENCE_CHANNELS.state, () => ({
-    exec: async () => ({ ...licenceView(manager), canBuy: deps.openBuyPage !== undefined }),
+    exec: async () => ({
+      ...licenceView(manager),
+      version: deps.appVersion,
+      canBuy: deps.openBuyPage !== undefined,
+      internetNoticeAccepted: deps.notice.accepted(),
+    }),
+  }));
+  on(LICENCE_CHANNELS.noticeAccepted, () => ({
+    exec: async () => {
+      deps.notice.accept();
+      return { ok: true };
+    },
   }));
   on(
     LICENCE_CHANNELS.trialRequest,
@@ -156,8 +187,9 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
       exec: async () => {
         const failure: { reason?: string } = {};
         const status = await manager.checkIn((reason) => (failure.reason = reason));
-        // Only a licence that works again: telling of any other state can reload this window.
-        if (!failure.reason && status === "active") announce(status);
+        // Only a licence that works again: announcing any other state raises the reminder again.
+        if (status !== "active") tell(deps.onRechecked, status);
+        else if (!failure.reason) announce(status);
         return failure.reason ? { ok: false, reason: failure.reason } : { ok: true, status };
       },
     }),

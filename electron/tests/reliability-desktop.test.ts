@@ -176,7 +176,15 @@ describe("Desktop licence reliability (REL-DESK-01)", () => {
   });
 
   it("passes forceUserReplace when flushing licence mirror after backup restore", async () => {
-    const { keys } = makeSigner();
+    const { keys, signDoc } = makeSigner();
+    const licence = signDoc({
+      licenceId: LIC_ID,
+      kind: "full",
+      machineHash: MACHINE,
+      startsAt: START,
+      expiresAt: null,
+      updatesUntil: null,
+    });
     const markKey = randomBytes(32).toString("base64url");
     const writeMirror = vi.fn(async () => undefined);
     const manager = new LicenceManager({
@@ -186,7 +194,7 @@ describe("Desktop licence reliability (REL-DESK-01)", () => {
       store: {
         read: () => ({
           markKey,
-          licence: null,
+          licence,
           checkIn: null,
           mark: null,
           usage: null,

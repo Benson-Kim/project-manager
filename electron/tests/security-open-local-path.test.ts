@@ -320,6 +320,7 @@ describe("structure of the desktop shell (source guardrails)", () => {
         "main.ts:PRINT_PREVIEW_CHANNEL",
         "main.ts:channel",
         `${path.join("licence", "app-ipc.ts")}:channel`,
+        `${path.join("licence", "ipc.ts")}:LICENCE_CHANNELS.state`,
         `${path.join("licence", "ipc.ts")}:channel`,
       ].sort(),
     );

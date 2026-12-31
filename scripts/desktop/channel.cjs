@@ -1,3 +1,5 @@
+const { assertClientLicensing } = require("./licensing.cjs");
+
 const BETA_APP_ID = "com.eliandigitalsolutions.modulus.beta";
 
 /** @param {NodeJS.ProcessEnv} env */
@@ -11,13 +13,11 @@ function isBetaChannel(env) {
 
 /**
  * @param {NodeJS.ProcessEnv} env
- * @param {{ enforce: boolean, version: string, full: boolean }} build
+ * @param {{ enforce: boolean, version: string, full: boolean, client?: "off" | "enforce" }} build
  */
-function channelConfig(env, { enforce, version, full }) {
+function channelConfig(env, { enforce, version, full, client = "off" }) {
   const beta = isBetaChannel(env);
-  if (enforce && !beta) {
-    throw new Error('PM_LICENSING="enforce" is only allowed with PM_CHANNEL="beta".');
-  }
+  if (!beta) assertClientLicensing(client, enforce);
   if (beta && !enforce) {
     throw new Error('PM_CHANNEL="beta" needs PM_LICENSING="enforce", so a beta build always expires.');
   }

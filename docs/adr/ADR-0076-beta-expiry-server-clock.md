@@ -66,7 +66,8 @@ builds.
    so a later move needs a new beta build.
    Production signing keys live only in Worker secrets; the app embeds only
    public keys (`PM_LICENCE_PUBLIC_KEYS`).
-5. **Only beta builds enforce.**
+5. **Only beta builds enforce.** For the normal app, ADR-0105 replaces this; what it says about
+   beta builds stands.
    - A separate beta build: its own product name suffix and installer
      name, updater download cache and update feed, built with
      `PM_LICENSING=enforce PM_LICENCE_SERVICE_URL=... PM_LICENCE_PUBLIC_KEYS=...`
@@ -77,8 +78,8 @@ builds.
      to GitHub, whose provider reads the client's newest release. The beta feed
      file is `beta.yml`, so a beta app never reads `latest.yml` and a client app
      never reads `beta.yml`, even if both sat in one place.
-   - The client channel's builds keep licensing off, and their feed and release
-     path are unchanged. The release workflow publishes only `latest.yml` and
+   - The client channel's builds keep licensing off until ADR-0105's committed switch, and their
+     feed and release path are unchanged. The release workflow publishes only `latest.yml` and
      the client installer names, which a beta build does not write, so no extra
      release-step check was added.
    - The beta feed is published by hand: `beta.yml`, the installer and its

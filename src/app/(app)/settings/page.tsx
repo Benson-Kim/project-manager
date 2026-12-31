@@ -22,6 +22,7 @@ import { DueSoonSetting } from "@/modules/todo-items/components/due-soon-setting
 import { SectionMarkersSetting } from "@/modules/projects/components/section-markers-setting";
 import { LicenceSetting } from "@/components/shell/licence-setting";
 import { gateEnv } from "@/lib/licence/gate";
+import { refuseIfReadOnly } from "@/lib/licence/write-check";
 import { SettingsIconTile } from "./settings-primitives";
 
 export const metadata: Metadata = { title: messages.nav.settings };
@@ -87,6 +88,7 @@ export default async function Page({
     calendarRuntime,
   );
   const calendarNotice = connectNotice(readConnectOutcome(resolvedParams.calendar));
+  const calendarReadOnly = await refuseIfReadOnly();
   return (
     <div className="mx-auto w-full max-w-6xl pb-8 pt-3">
       <header className="mb-6 flex min-w-0 items-center gap-3">
@@ -135,6 +137,7 @@ export default async function Page({
             connections={reachableConnections}
             ready={calendarReady}
             notice={calendarNotice}
+            readOnly={calendarReadOnly}
           />
         </PreferenceCard>
       </div>

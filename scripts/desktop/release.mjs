@@ -15,9 +15,13 @@
 // still made to update.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const { assertClientLicensing, licensingMode, readClientLicensing } = require("./licensing.cjs");
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dist = join(root, "dist-installer");
@@ -193,6 +197,11 @@ export function releasesToPrune(tags, keep) {
   return newestFirst(tags).slice(keep);
 }
 
+/** A release is a normal build: the committed value and the PM_LICENSING variable must agree. */
+export function checkReleaseLicensing(env, client = readClientLicensing()) {
+  assertClientLicensing(client, licensingMode(env.PM_LICENSING));
+}
+
 // ---------------------------------------------------------------------------
 // Commands (git + gh)
 
@@ -256,6 +265,7 @@ function plan() {
     // exit 0 = no differences in app paths since the last release
     skip = sh("git", ["diff", "--quiet", previous, "HEAD", "--", ...APP_PATHS], { allowFail: true }) !== null;
   }
+  if (!skip) checkReleaseLicensing(process.env);
   output({ version, previous, latest_release: latestRelease, force: String(force), skip: String(skip) });
   if (previous !== latestRelease) {
     console.log(

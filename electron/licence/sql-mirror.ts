@@ -40,6 +40,9 @@ export async function resolveDefaultUserKey(
   return defaultUserKey();
 }
 
+/** Licence writes are queued behind each other, so a stuck one must give up soon. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 export class SqlLicenceMirror implements LicenceMirror {
   private readonly userKey: string;
 
@@ -51,8 +54,12 @@ export class SqlLicenceMirror implements LicenceMirror {
     this.userKey = userKey ?? defaultUserKey();
   }
 
+  private connect() {
+    return connect(this.target, this.target.database, 1, REQUEST_TIMEOUT_MS);
+  }
+
   async read(): Promise<MirroredState | null> {
-    const pool = await connect(this.target, this.target.database, 1);
+    const pool = await this.connect();
     try {
       const result = await pool
         .request()
@@ -84,7 +91,7 @@ export class SqlLicenceMirror implements LicenceMirror {
       usage: state.usage,
       stateMac: state.stateMac ?? null,
     });
-    const pool = await connect(this.target, this.target.database, 1);
+    const pool = await this.connect();
     try {
       const req = pool
         .request()

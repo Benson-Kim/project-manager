@@ -7,6 +7,9 @@ export interface LicenceSummary {
   text: string;
   /** Short text for the header; null when there is nothing to count down or act on. */
   badge: string | null;
+  badgeName: string | null;
+  help: string | null;
+  support: string;
 }
 
 interface DesktopLicenceBridge {

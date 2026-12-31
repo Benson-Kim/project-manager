@@ -8,6 +8,11 @@ import { SealedStateFile } from "../licence/state-file";
 const { machineHashFor } = vi.hoisted(() => ({ machineHashFor: vi.fn(async () => null) }));
 vi.mock("../licence/machine-id", () => ({ machineHashFor }));
 vi.mock("electron", () => ({ app: {}, BrowserWindow: {}, powerMonitor: {}, safeStorage: {} }));
+// A database without the mark of earlier use.
+vi.mock("../db", () => {
+  const request = { execute: async () => ({ recordset: [{ Kept: false }] }) };
+  return { connect: async () => ({ request: () => request, close: async () => undefined }) };
+});
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -25,6 +30,7 @@ describe("starting an enforcing build", () => {
       log: log as unknown as Parameters<typeof startLicence>[0]["log"],
     });
     expect(setup.manager).toBeNull();
+    expect(setup.problem).toBe("noMachine");
     expect(machineHashFor).toHaveBeenCalledWith(expect.any(SealedStateFile));
   });
 });

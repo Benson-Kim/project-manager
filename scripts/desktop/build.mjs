@@ -16,7 +16,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import { sha256, verifySqlMedia } from "./fetch-sql-express.mjs";
-import { licensingConfig } from "./licensing.cjs";
+import { licensingConfig, readClientLicensing } from "./licensing.cjs";
 import { calendarClients } from "./calendar-clients.cjs";
 import { channelConfig } from "./channel.cjs";
 import { assertStandaloneEntries } from "./standalone-check.mjs";
@@ -45,7 +45,19 @@ const licensing = licensingConfig(process.env);
 const calendar = calendarClients(process.env);
 // Only the bundle below needs it, so no child process of this build gets it.
 delete process.env.PM_CALENDAR_GOOGLE_CLIENT_SECRET;
-const channel = channelConfig(process.env, { enforce: licensing.enforce, version, full });
+const stagedPkg = packageOnly ? readStagedPackage() : null;
+// The packaging step is not given the licensing settings, so it goes by what was staged.
+const enforce =
+  stagedPkg && process.env.PM_LICENSING === undefined ? stagedPkg.licensing === "enforce" : licensing.enforce;
+const channel = channelConfig(process.env, { enforce, version, full, client: readClientLicensing() });
+
+function readStagedPackage() {
+  const staged = join(appDir, "package.json");
+  if (!existsSync(join(appDir, "main.js")) || !existsSync(staged) || !existsSync(join(standalone, "server.js"))) {
+    throw new Error("No staged app in build/desktop-app: run build.mjs --stage-only first");
+  }
+  return JSON.parse(readFileSync(staged, "utf-8"));
+}
 
 const step = (m) => console.log(`\n▶ ${m}`);
 const SIGNING_SECRETS = ["AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "CSC_LINK", "CSC_KEY_PASSWORD", "WIN_CSC_LINK", "WIN_CSC_KEY_PASSWORD"];
@@ -112,12 +124,7 @@ if (full && !stageOnly) {
   if (!(await verifySqlMedia())) throw new Error("SQL Server media missing or checksum mismatch");
 }
 
-if (packageOnly) {
-  const staged = join(appDir, "package.json");
-  if (!existsSync(join(appDir, "main.js")) || !existsSync(staged) || !existsSync(join(standalone, "server.js"))) {
-    throw new Error("No staged app in build/desktop-app: run build.mjs --stage-only first");
-  }
-  const stagedPkg = JSON.parse(readFileSync(staged, "utf-8"));
+if (stagedPkg) {
   const stagedVersion = stagedPkg.version;
   if (stagedVersion !== version) {
     throw new Error(`The staged app is ${stagedVersion}, not ${version}: stage it again with the same PM_VERSION`);
@@ -197,6 +204,7 @@ if (!packageOnly) {
     define: {
       __LICENCE_PUBLIC_KEYS__: JSON.stringify(licensing.publicKeys),
       __LICENCE_SERVICE_URL__: JSON.stringify(licensing.serviceUrl),
+      __LICENCE_BUILD__: JSON.stringify({ enforce: licensing.enforce, beta: channel.beta }),
       __CALENDAR_CLIENTS__: JSON.stringify(calendar),
       __SETUP_HASHES__: JSON.stringify(await setupHashes()),
     },

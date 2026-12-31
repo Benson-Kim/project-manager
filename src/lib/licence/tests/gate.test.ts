@@ -220,6 +220,35 @@ describe("licence gate", () => {
     expect(await status()).toBe("expired");
   });
 
+  it("lets only a newer signed check-in bring the time mark back down", async () => {
+    const real = START + 2 * DAY;
+    const at = (serverTime: number, mark: number) => ({
+      licence,
+      checkIn: checkInAt(serverTime),
+      mark: sealMark(mark, markKey),
+    });
+    let stored: StoredLicence = at(START + DAY, START + 5 * DAY);
+    const status = createLicenceGate({
+      env: () => env,
+      read: async () => stored,
+      wall: () => real,
+    });
+    const read = async (next: StoredLicence) => {
+      stored = next;
+      status.invalidate();
+      return status();
+    };
+    expect(await read(stored)).toBe("reconnect");
+    // Older state put back, and the same check-in again: neither is newer than one seen.
+    expect(await read(at(START, START))).toBe("reconnect");
+    expect(await read(at(START + DAY, START + DAY))).toBe("reconnect");
+    // Checked in since, with the mark already moved on past the check-in.
+    expect(await read(at(real, real + 60_000))).toBe("active");
+    // The same check-in again cannot take the mark below what was seen since.
+    expect(await read(at(real, real + 3 * DAY))).toBe("reconnect");
+    expect(await read(at(real, real))).toBe("reconnect");
+  });
+
   it("enforces checkIn.usedMs and seenUsedMs floors and detects combined stateMac tampering", async () => {
     const wall = START + 2 * DAY;
     const usage = sealUsage(licenceId, 112 * 60 * 60 * 1000, markKey);

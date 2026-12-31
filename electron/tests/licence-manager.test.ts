@@ -139,7 +139,7 @@ describe("licence manager", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("keeps the trial expired when the clock is set back after the mark advanced", async () => {
+  it("keeps changes refused when the clock is set back after the mark advanced", async () => {
     let wall = START + 13 * DAY;
     let mono = 0;
     const store = memoryStore();
@@ -158,7 +158,8 @@ describe("licence manager", () => {
     await manager.refreshMark();
     wall = START + DAY;
     const restarted = new LicenceManager({ ...deps, service: null });
-    expect(restarted.status()).toBe("expired");
+    expect(restarted.now()).toBeGreaterThanOrEqual(START + 14 * DAY);
+    expect(restarted.status()).toBe("reconnect");
   });
 
   it("asks a trial to reconnect when its state file is deleted, and ignores a tampered mirror mark", async () => {
@@ -486,7 +487,7 @@ describe("licence manager service calls", () => {
     wall = START; // user turns OS clock back 13 days while offline
     mono += DAY + 1;
     expect(manager.now()).toBeGreaterThanOrEqual(START + 14 * DAY);
-    expect(manager.status()).toBe("expired");
+    expect(manager.status()).toBe("reconnect");
   });
 
   it("enforces checkIn.usedMs and in-memory seenUsedMs floors against local rollback and flushes on restore", async () => {
@@ -512,5 +513,62 @@ describe("licence manager service calls", () => {
     await mirror.write({ licence: null, checkIn: null, mark: null, usage: null });
     await manager.flushAfterRestore();
     expect((await mirror.read())?.licence).toEqual(licenceDoc);
+  });
+});
+
+describe("licence manager database writes", () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])("go one at a time (first saved: %s, second saved: %s)", async (first, second) => {
+    const writes: { state: MirroredState; finish: (saved: boolean) => void }[] = [];
+    let held = false;
+    const mirror = {
+      read: async () => null,
+      write: (state: MirroredState) =>
+        held
+          ? new Promise<void>((resolve, reject) =>
+              writes.push({
+                state,
+                finish: (saved) => (saved ? resolve() : reject(new Error("db down"))),
+              }),
+            )
+          : Promise.resolve(),
+    };
+    const manager = new LicenceManager({
+      enforce: true,
+      keys,
+      machineHash: machine,
+      store: memoryStore(),
+      mirror,
+      service: service(() => START + DAY),
+      wall: () => START + DAY,
+      monotonic: () => 0,
+    });
+    await manager.adopt(licenceDoc);
+    held = true;
+
+    const restore = manager.flushAfterRestore();
+    await settle();
+    manager.recordUse(112 * 3_600_000);
+    await settle();
+    expect(writes).toHaveLength(1);
+    writes[0]!.finish(first);
+    await restore;
+    await settle();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]!.state.usage?.ms).toBe(112 * 3_600_000);
+    writes[1]!.finish(second);
+    await settle();
+
+    const later = manager.refreshMark();
+    await settle();
+    expect(writes).toHaveLength(second ? 2 : 3);
+    writes[2]?.finish(true);
+    await later;
   });
 });

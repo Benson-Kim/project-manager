@@ -96,9 +96,13 @@ import {
   SAVE_WORK_CHANNEL,
 } from "./ipc-channels";
 import { registerLicenceAppIpc } from "./licence/app-ipc";
-import { registerLicenceIpc } from "./licence/ipc";
+import { internetNotice } from "./licence/internet-notice";
+import { registerLicenceIpc, registerLicenceProblemIpc } from "./licence/ipc";
+import { statusText } from "./licence/licence-text";
 import type { LicenceStatus } from "./licence/policy";
 import { startLicence, type LicenceSetup } from "./licence/start";
+import { licenceView } from "./licence/view";
+import { reminderAfter, viewChooser, type LicencePrompt } from "./licence/window-rules";
 import { createLogger, describeError, errorMessage, redactUserPaths, singleLine } from "./log";
 import { APP_BETA, APP_ID, APP_NAME, carryOverProfile, programDataDir } from "./app-folders";
 import {
@@ -241,8 +245,9 @@ const savePage = createSavePage({
 let mainWindow: BrowserWindow | null = null;
 const appWindows = new Set<BrowserWindow>();
 let licenceWindow: BrowserWindow | null = null;
+let chooseLicenceView: ((feedback: boolean) => void) | null = null;
 let licenceSetup: LicenceSetup | null = null;
-let licencePrompt: "starting" | "due" | "live" = "starting";
+let licencePrompt: LicencePrompt = "starting";
 let splash: BrowserWindow | null = null;
 let quitting = false;
 const desktopToken = crypto.randomBytes(32).toString("hex");
@@ -684,16 +689,8 @@ function showMain(): void {
 }
 
 function openLicenceWindow(view?: "feedback"): void {
-  const url = bundledPageUrl("licence.html", view ? { view } : {});
-  const load = (win: BrowserWindow) =>
-    win.loadURL(url).catch((err) => {
-      log.error("[licence] load failed", err);
-      if (win.isDestroyed()) return;
-      win.destroy();
-      void message("error", APP_NAME, "The licence window could not be opened.");
-    });
   if (licenceWindow) {
-    void load(licenceWindow);
+    chooseLicenceView?.(view === "feedback");
     if (licenceWindow.isMinimized()) licenceWindow.restore();
     licenceWindow.show();
     licenceWindow.focus();
@@ -723,24 +720,39 @@ function openLicenceWindow(view?: "feedback"): void {
     if (manager) setTrayLicensed(manager.licence() !== null);
   });
   licenceWindow = win;
-  void load(win);
+  chooseLicenceView = viewChooser(win.webContents);
+  const url = bundledPageUrl("licence.html", view ? { view } : {});
+  void win.loadURL(url).catch((err) => {
+    log.error("[licence] load failed", err);
+    if (win.isDestroyed()) return;
+    win.destroy();
+    void message("error", APP_NAME, "The licence window could not be opened.");
+  });
 }
 
-const LICENCE_NEEDS_ACTION: ReadonlySet<LicenceStatus> = new Set([
-  "unlicensed",
-  "expired",
-  "reconnect",
-]);
+/** The badge, Settings and the Licence window read the licence again. */
+function refreshLicenceViews(): void {
+  for (const win of [...appWindows, licenceWindow]) {
+    win?.webContents.send(LICENCE_APP_CHANNELS.changed);
+  }
+}
 
 function onLicenceStatus(status: LicenceStatus): void {
   setTrayLicensed(status !== "unlicensed" && status !== "off");
-  for (const win of appWindows) win.webContents.send(LICENCE_APP_CHANNELS.changed);
-  if (!LICENCE_NEEDS_ACTION.has(status)) {
-    if (licencePrompt === "due" && mainWindow) licencePrompt = "live";
-    return;
-  }
-  if (licencePrompt === "live" && mainWindowOpen()) openLicenceWindow();
-  else licencePrompt = "due";
+  refreshLicenceViews();
+  const reminder = reminderAfter(status, licencePrompt, {
+    exists: !!mainWindow,
+    // Minimised counts as at work: a window on restore would land over what was being typed.
+    atWork: !!mainWindow && (mainWindow.isMinimized() || mainWindow.isVisible()),
+  });
+  licencePrompt = reminder.prompt;
+  if (reminder.notice) noticeLicence();
+}
+
+/** While someone is at work, a window over it would take what they are typing. */
+function noticeLicence(): void {
+  const manager = licenceSetup?.manager;
+  if (manager && !licenceWindow) showTrayNotice(APP_NAME, statusText(licenceView(manager)));
 }
 
 /** A licence reminder that came up while Modulus was in the tray waits for it to be opened. */
@@ -1628,6 +1640,7 @@ async function runRestore(): Promise<void> {
     withStagedBackup(stage, async (staged) => {
       safetyBackup = (await backupAndRecord("pre-restore", cfg)).file;
       await srv.stopAndWait();
+      let schemaCurrent = false;
       try {
         await restoreDatabase(file, {
           target: cfg.sql,
@@ -1648,6 +1661,7 @@ async function runRestore(): Promise<void> {
           },
           stamp: schemaStampId(app.getVersion()),
         });
+        schemaCurrent = true;
         filesNote = [await restoreAttachmentFiles(cfg, file), await missingAttachmentsNote(cfg)]
           .filter(Boolean)
           .join("\n\n");
@@ -1669,9 +1683,12 @@ async function runRestore(): Promise<void> {
         if (mustClose) filesNote = await restoreAttachmentFiles(cfg, file);
         throw err;
       } finally {
-        await licenceSetup?.manager
-          ?.flushAfterRestore()
-          .catch((err) => log.warn(`[restore] licence mirror flush failed: ${describeError(err)}`));
+        // Before the server starts, which is told whether this installation is kept.
+        await licenceSetup
+          ?.restored(schemaCurrent)
+          .catch((err) =>
+            log.warn(`[restore] licence after restore failed: ${describeError(err)}`),
+          );
         // Its syncs would take the restored to-dos for edits made in the calendar.
         if (!mustClose) {
           try {
@@ -2039,6 +2056,7 @@ async function bootstrap(): Promise<void> {
       appPath: app.getAppPath(),
       log,
       onStatus: onLicenceStatus,
+      onRechecked: refreshLicenceViews,
     });
     licenceSetup = licence;
     if (licence.manager) {
@@ -2046,11 +2064,22 @@ async function bootstrap(): Promise<void> {
         handle: (channel, handler) => ipcMain.handle(channel, handler),
         manager: licence.manager,
         isLicenceWindow: (sender) => licenceWindow !== null && sender === licenceWindow.webContents,
+        notice: internetNotice(settings),
         appVersion: app.getVersion(),
         logError: (text, err) => log.error(`[licence] ${text}`, err),
-        onChanged: onLicenceStatus,
+        onChanged: licence.changed,
+        onRechecked: licence.rechecked,
         openBuyPage: licence.buyUrl ? async () => openExternally(licence.buyUrl!) : undefined,
       });
+    } else if (licence.problem) {
+      registerLicenceProblemIpc({
+        handle: (channel, handler) => ipcMain.handle(channel, handler),
+        problem: licence.problem,
+        isLicenceWindow: (sender) => licenceWindow !== null && sender === licenceWindow.webContents,
+        appVersion: app.getVersion(),
+      });
+      // Opens the window over the app, so that paused changes are explained.
+      onLicenceStatus("unlicensed");
     }
     const calendarPort = await pickCalendarPort();
     calendarSignInPort = calendarPort;
@@ -2125,13 +2154,15 @@ async function bootstrap(): Promise<void> {
         openLogs: () => void shell.openPath(path.dirname(log.file)),
         quit: () => app.quit(),
         ...(cfg.uploadsDir ? {} : { setUpAttachments: () => void setUpAttachmentsAction() }),
-        ...(licence.manager
+        ...(licence.manager || licence.problem
           ? { licence: () => openLicenceWindow(), feedback: () => openLicenceWindow("feedback") }
           : {}),
       },
       app.getVersion(),
     );
     void explainRefusedCopyFolder().catch((err) => log.error("[backup] refused copy folder", err));
+    // "Send feedback…" needs a licence, which a kept installation may not have.
+    if (licence.manager?.kept) setTrayLicensed(licence.manager.licence() !== null);
     if (licencePrompt === "due") openDueLicencePrompt();
     else licencePrompt = "live";
     mainWindow.on("show", openDueLicencePrompt);
@@ -2149,7 +2180,7 @@ async function bootstrap(): Promise<void> {
       },
       onReadyChanged: setTrayUpdateReady,
       notify: showTrayNotice,
-      licence: () => licenceSetup?.manager?.licence() ?? null,
+      licence: () => licenceSetup?.manager?.updateLicence() ?? null,
     });
     if (updater) {
       setTrayUpdateActions({
@@ -2274,6 +2305,8 @@ if (wantsDatabaseDeploy(process.argv)) {
     handle: (channel, handler) => ipcMain.handle(channel, handler),
     serverUrl: () => server?.url,
     manager: () => licenceSetup?.manager ?? null,
+    problem: () => licenceSetup?.problem ?? null,
+    appVersion: () => app.getVersion(),
     openWindow: () => openLicenceWindow(),
   });
   registerLocalPathIpc({

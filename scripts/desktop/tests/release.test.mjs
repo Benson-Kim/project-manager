@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  checkReleaseLicensing,
   isForced,
   isNoReleaseError,
   lastShippedTag,
@@ -251,5 +253,24 @@ describe("releasesToPrune", () => {
     }
     expect(() => releasesToPrune(["v1.0.0", "v1.0.1"], Number.NaN)).toThrow(/keep count/);
     expect(() => releasesToPrune(["v1.0.0", "v1.0.1"], 0)).toThrow(/keep count/);
+  });
+});
+
+describe("checkReleaseLicensing", () => {
+  it("accepts the committed value and the variable agreeing", () => {
+    expect(() => checkReleaseLicensing({}, "off")).not.toThrow();
+    expect(() => checkReleaseLicensing({ PM_LICENSING: "" }, "off")).not.toThrow();
+    expect(() => checkReleaseLicensing({ PM_LICENSING: "enforce" }, "enforce")).not.toThrow();
+  });
+
+  it("refuses them differing", () => {
+    expect(() => checkReleaseLicensing({ PM_LICENSING: "enforce" }, "off")).toThrow("release-licensing.json");
+    expect(() => checkReleaseLicensing({}, "enforce")).toThrow("release-licensing.json");
+  });
+
+  it("is given the variable by the release workflow's plan step", () => {
+    const workflow = readFileSync(".github/workflows/desktop-release.yml", "utf8").replace(/\r\n/g, "\n");
+    const plan = workflow.slice(workflow.indexOf("name: Plan release"), workflow.indexOf("release.mjs plan"));
+    expect(plan).toContain("PM_LICENSING: ${{ vars.PM_LICENSING }}");
   });
 });

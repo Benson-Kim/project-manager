@@ -152,6 +152,7 @@ export function nextServerEnv(
     PM_LICENCE_MARK_KEY: opts.licence?.markKey ?? "",
     PM_LICENCE_MACHINE: opts.licence?.machineHash ?? "",
     PM_LICENCE_USER_KEY: opts.licence?.userKey ?? "",
+    PM_LICENCE_KEPT: opts.licence?.kept ? "1" : "",
   };
 }
 

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth/provider";
 import { can } from "@/lib/auth/rbac";
+import { refuseIfReadOnly } from "@/lib/licence/write-check";
 import { safeErrorMeta } from "@/lib/log";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
@@ -44,6 +45,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     enrichRequestContext({ userId: session.userId });
     if (!can(session.role, "todo-items:read")) {
       logRefusal(AREA, "forbidden");
+      return seeOther(connectOutcomePath("refused"));
+    }
+    if (await refuseIfReadOnly()) {
+      logRefusal(AREA, "licence-read-only");
       return seeOther(connectOutcomePath("refused"));
     }
     const slot = takeUserSlot("actions", session.userId);

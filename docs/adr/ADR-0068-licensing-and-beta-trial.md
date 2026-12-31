@@ -94,6 +94,11 @@ Free and full licences need no check-in: they are perpetual and bound to the mac
 offline office is never locked out. Converting a trial swaps the stored licence only; data, install
 and database are untouched.
 
+The Licence window has a box, labelled with the sentence that activation needs the internet, which has
+to be ticked before a code is sent, a trial started or a licence activated. It is shown only while this
+PC holds no licence and no date is stored for the Windows user; the date goes into `settings.json` when
+one of those actions goes ahead. It only informs: neither the app nor the service checks it.
+
 States: `active`, `expired`, `reconnect` (offline too long), `unlicensed` (no valid licence) and
 `off` (licensing not enforced in this build).
 
@@ -120,12 +125,13 @@ read and export their data.
 
 ### 8. Enforcement is off until a build turns it on
 
-The packaged `package.json` carries `"licensing": "enforce"` only in beta builds (written by
-`scripts/desktop/build.mjs` when the release setting `PM_LICENSING` is `enforce`, inside the asar,
-covered by the asar-integrity fuse). The same build bakes in `PM_LICENCE_PUBLIC_KEYS` and
-`PM_LICENCE_SERVICE_URL`, and stops when either is missing from an enforcing build. Without it the state is `off`
-and nothing is checked, so the paying client's channel never enforces. Before any of their builds
-enforce, each of their PCs receives a full licence through `/v1/licence/redeem`.
+Replaced by ADR-0105. The packaged `package.json` carries `"licensing": "enforce"`, and the bundle
+the same, in beta builds and, once `scripts/desktop/release-licensing.json` says so, in the normal
+app (written by `scripts/desktop/build.mjs` when the release setting `PM_LICENSING` is `enforce`,
+inside the asar, covered by the asar-integrity fuse). The same build bakes in
+`PM_LICENCE_PUBLIC_KEYS` and `PM_LICENCE_SERVICE_URL`, and stops when either is missing from an
+enforcing build. Without it the state is `off` and nothing is checked. An installation in use before
+the first checking version keeps full use.
 
 ## Consequences
 
