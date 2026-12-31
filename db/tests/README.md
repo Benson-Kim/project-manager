@@ -44,7 +44,8 @@ and prints `N passed, M failed`.
   each needs and a member of another project refused by id; a stale RowVer, non-JSON, a wrong document
   version and a drawing over 300,000 characters refused; saves audited by element count; two saves on
   one version, one of which lands.
-- `whiteboard-procs.cjs` — migration 086: whiteboard create, list, open, rename, save and delete; the
+- `whiteboard-procs.cjs` — migration 086: whiteboard create, list, open, rename, save and delete (with the
+  shared board's maker); the
   level each needs and a member of another project refused by id; a stale RowVer, non-JSON, a wrong scene
   version, elements that are not a list and a scene over 800,000 characters refused; saves audited by
   element count; names and scene text shaped like SQL stored as typed; two saves on one version, one lands.
@@ -213,6 +214,10 @@ and prints `N passed, M failed`.
 - `project-section-markers-procs.cjs` — the project menu markers: deleted, denied and Internal rows
   count for nothing for the reader they are hidden from; a change stamp moves only for somebody
   else's save, not for reading, renumbering or the reader's own work; a non-member is refused.
+- `project-field-labels-procs.cjs` — the names of the four built-in project fields: only an Admin or a
+  project manager renames; all four save together or not at all, names swap, a stale or since added or
+  removed name is a conflict, names differ ignoring case; the original name keeps no row, projects do
+  not change, and each changed name is audited.
 
 Run one locally against the test database: `DB_NAME=ProjectManager_t1028 node db/tests/financials-procs.cjs`.
 Every suite starts from `support/harness.cjs`: the connection, `exec`, `one`, `ok`, `expectCode`

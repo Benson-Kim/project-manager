@@ -166,6 +166,22 @@ export function CollapseIcon() {
   );
 }
 
+/** A dot with light around it: the laser pointer. */
+export function LaserPointerIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
+      <circle cx="9" cy="9" r="2.5" fill="currentColor" />
+      <path
+        d="M9 2.5v1.5M9 14v1.5M2.5 9H4M14 9h1.5M4.4 4.4l1 1M12.6 5.4l1-1M4.4 13.6l1-1M13 13l7.5 7.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 /** A window with an arrow leaving it: open this page in a window of its own. */
 export function NewWindowIcon() {
   return (

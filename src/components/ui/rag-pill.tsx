@@ -19,7 +19,7 @@ export function RagPill({ rag, testId }: { rag: HealthRag | null | undefined; te
       data-rag={rag ?? "none"}
       className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5 ${tone}`}
     >
-      {rag ? governance.rag[rag] : governance.rag.none}
+      {rag ? governance.rag[rag] : governance.rag.notRated}
     </span>
   );
 }

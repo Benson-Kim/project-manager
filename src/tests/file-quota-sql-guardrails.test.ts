@@ -30,6 +30,7 @@ describe("attachment quota SQL guardrails", () => {
     "decision/usp_Decision_AddFile",
     "risk-issue/usp_RiskIssue_AddFile",
     "board-card/usp_BoardCard_AddFile",
+    "whiteboard/usp_Whiteboard_AddFile",
     "board/usp_Board_SetProject",
   ])("%s takes the destination's quota lock inside its transaction", (proc) => {
     const text = sql(proc);
@@ -62,6 +63,8 @@ describe("attachment quota SQL guardrails", () => {
       "risk-issue/usp_RiskIssue_CanAddFile",
       "board-card/usp_BoardCard_AddFile",
       "board-card/usp_BoardCard_CanAddFile",
+      "whiteboard/usp_Whiteboard_AddFile",
+      "whiteboard/usp_Whiteboard_CanAddFile",
       "board/usp_Board_SetProject",
     ]) {
       expect(sql(proc), proc).toContain(
@@ -147,6 +150,7 @@ describe("attachment quota SQL guardrails", () => {
     "decision/usp_Decision_AddFile",
     "risk-issue/usp_RiskIssue_AddFile",
     "board-card/usp_BoardCard_AddFile",
+    "whiteboard/usp_Whiteboard_AddFile",
     "board/usp_Board_SetProject",
   ])("%s refuses NULL or non-positive @QuotaBytes when adding or moving file bytes", (proc) => {
     expect(sql(proc)).toMatch(/IF @QuotaBytes IS NULL OR @QuotaBytes <= 0\s+THROW 50004/);

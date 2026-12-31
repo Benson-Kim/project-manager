@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LaserPointer } from "@/components/shell/laser-pointer";
 import { errors } from "@/lib/messages/common";
 
 /**
@@ -32,7 +33,10 @@ export function PrintPageBar({
       >
         {backLabel}
       </Link>
-      {children}
+      <div className="flex flex-wrap items-center gap-2">
+        <LaserPointer />
+        {children}
+      </div>
     </div>
   );
 }

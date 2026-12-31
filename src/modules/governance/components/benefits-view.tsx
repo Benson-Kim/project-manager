@@ -15,6 +15,7 @@ import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { governance as governanceMessages } from "@/lib/messages/governance";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import {
   createFollowOnActionAction,
   createProjectBenefitAction,
@@ -125,6 +126,7 @@ const benefitFormOf = (benefit: ProjectBenefit): BenefitFormState => ({
 function BenefitForm({
   projectId,
   initial,
+  rowVer = 0,
   objectives,
   stakeholders,
   pending,
@@ -133,13 +135,15 @@ function BenefitForm({
 }: {
   projectId: number;
   initial: BenefitFormState;
+  rowVer?: number;
   objectives: PickerOption[];
   stakeholders: PickerOption[];
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: BenefitFormState) => void;
+  onSubmit: (form: BenefitFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof BenefitFormState>(key: K, value: BenefitFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -234,7 +238,7 @@ function BenefitForm({
         </Field>
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -287,6 +291,7 @@ const actionFormOf = (action: FollowOnAction): ActionFormState => ({
 
 function ActionForm({
   initial,
+  rowVer = 0,
   stages,
   issues,
   pending,
@@ -294,13 +299,15 @@ function ActionForm({
   onSubmit,
 }: {
   initial: ActionFormState;
+  rowVer?: number;
   stages: PickerOption[];
   issues: PickerOption[];
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: ActionFormState) => void;
+  onSubmit: (form: ActionFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof ActionFormState>(key: K, value: ActionFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -381,7 +388,7 @@ function ActionForm({
         </Field>
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -525,11 +532,11 @@ export function BenefitsView({
     });
   }
 
-  function saveBenefit(benefit: ProjectBenefit, form: BenefitFormState) {
+  function saveBenefit(benefit: ProjectBenefit, form: BenefitFormState, rowVer: number) {
     run(async () => {
       const result = await updateProjectBenefitAction({
         benefitId: benefit.benefitId,
-        rowVer: benefit.rowVer,
+        rowVer,
         ...benefitInput(form),
       });
       if (!result.ok) return setError(result.error.message);
@@ -569,11 +576,11 @@ export function BenefitsView({
     });
   }
 
-  function saveAction(action: FollowOnAction, form: ActionFormState) {
+  function saveAction(action: FollowOnAction, form: ActionFormState, rowVer: number) {
     run(async () => {
       const result = await updateFollowOnActionAction({
         followOnActionId: action.followOnActionId,
-        rowVer: action.rowVer,
+        rowVer,
         ...actionInput(form),
       });
       if (!result.ok) return setError(result.error.message);
@@ -706,11 +713,12 @@ export function BenefitsView({
               <BenefitForm
                 projectId={projectId}
                 initial={benefitFormOf(benefit)}
+                rowVer={benefit.rowVer}
                 objectives={objectives}
                 stakeholders={stakeholders}
                 pending={pending}
                 onCancel={() => setEditingBenefitId(null)}
-                onSubmit={(form) => saveBenefit(benefit, form)}
+                onSubmit={(form, rowVer) => saveBenefit(benefit, form, rowVer)}
               />
             ) : (
               <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -813,11 +821,12 @@ export function BenefitsView({
               {editingActionId === action.followOnActionId ? (
                 <ActionForm
                   initial={actionFormOf(action)}
+                  rowVer={action.rowVer}
                   stages={stages}
                   issues={issues}
                   pending={pending}
                   onCancel={() => setEditingActionId(null)}
-                  onSubmit={(form) => saveAction(action, form)}
+                  onSubmit={(form, rowVer) => saveAction(action, form, rowVer)}
                 />
               ) : (
                 <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">

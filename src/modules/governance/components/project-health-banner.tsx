@@ -77,7 +77,9 @@ function BudgetStanding({ summary }: { summary: ProjectHealthSummary }) {
       {over || high || drift ? null : burn !== null ? (
         <p className="text-ink-muted">{B.onBudget}</p>
       ) : !summary.AuthorisedBudget && !summary.MixedCurrency ? (
-        <p className="text-ink-muted">{B.noBudget}</p>
+        <p className="text-ink-muted">
+          {summary.CurrencyCode != null ? B.noAuthorisedBudget : B.noBudget}
+        </p>
       ) : null}
     </>
   );

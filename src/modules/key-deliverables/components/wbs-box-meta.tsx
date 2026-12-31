@@ -4,6 +4,7 @@ import { toDateInput } from "@/lib/format";
 import type { ProgressRollupMode } from "@/lib/deliverable-modes";
 import { messages } from "@/lib/messages";
 import { formatMoney } from "@/modules/financials/calc/money";
+import { datesText } from "./gantt-dates";
 
 const M = messages.keyDeliverables.wbs.meta;
 
@@ -99,7 +100,7 @@ export function BoxTooltip({
 }) {
   const K = messages.keyDeliverables;
   const dates = !start
-    ? K.wbs.noDates
+    ? datesText(start, end)
     : milestone || !end
       ? toDateInput(start)
       : K.wbs.dateRange(toDateInput(start), toDateInput(end));

@@ -18,9 +18,10 @@ function LaneName({
   onRename: (laneId: string, name: string) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [opened, setOpened] = useState(band.name);
   const finish = () => {
     const name = draft?.trim() ?? "";
-    if (name && name !== band.name) onRename(band.cluster, name);
+    if (name && name !== opened && name !== band.name) onRename(band.cluster, name);
     setDraft(null);
   };
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -50,7 +51,10 @@ function LaneName({
       title={M.rename}
       data-testid="swim-lane-name"
       className={`nopan ${text} cursor-text text-left`}
-      onClick={() => setDraft(band.name)}
+      onClick={() => {
+        setOpened(band.name);
+        setDraft(band.name);
+      }}
     >
       {band.name}
     </button>

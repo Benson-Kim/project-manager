@@ -75,6 +75,8 @@ export const settings = {
       },
       never: "Never on its own",
       hidden: "Areas you may not see are left out of the colour you are shown.",
+      unrated:
+        "With no task, risk, issue, money figure or final report you can see, it is not rated.",
       pack: "In a status pack, the author picks the colour of each area.",
     },
   },

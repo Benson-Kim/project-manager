@@ -47,11 +47,12 @@ import {
   cellWidthKind,
   DEFAULT_ROW_HEIGHT,
   rowHeightVar,
+  rowLines,
   failureMessage,
   isEditableTarget,
   keepsOnOneLine,
-  RICH_TEXT_BODY,
   rowSaveQueue,
+  type CellSaveResult,
 } from "./datasheet";
 import {
   DatasheetAddRow,
@@ -63,6 +64,7 @@ import {
   editableCellClass,
   headerCellClass,
 } from "./datasheet-cells";
+import { ClampedCell } from "./cell-clamp";
 import { ListEditorDialog } from "./list-editor-dialog";
 import { ListPager } from "./list-pager";
 import { saveListLayout, saveViewPreference } from "./save-view-preference";
@@ -322,18 +324,27 @@ export function DataView<Row>({
   }, [activeIndex]);
 
   const [rowSaves] = useState(() => rowSaveQueue<Row>());
-  const saveCell = (
+  const saveCell = async (
     row: Row,
     column: DataViewColumn<Row>,
     value: string,
     extra?: Record<string, string>,
-  ) => rowSaves(getRowId(row), row, (latest) => writeCell(latest, column, value, extra));
+  ): Promise<CellSaveResult> => {
+    let conflicted = false;
+    const saved = await rowSaves(getRowId(row), row, (latest) =>
+      writeCell(latest, column, value, extra, () => {
+        conflicted = true;
+      }),
+    );
+    return saved || (conflicted ? "conflict" : false);
+  };
 
   const writeCell = async (
     row: Row,
     column: DataViewColumn<Row>,
     value: string,
     extra?: Record<string, string>,
+    onConflict?: () => void,
   ): Promise<Row | null> => {
     if (!sheet || !column.edit) return null;
     const edit = column.edit;
@@ -341,6 +352,7 @@ export function DataView<Row>({
       ? sheet.saveCell(row, edit.field, value, extra)
       : sheet.saveCell(row, edit.field, value));
     if (!result.ok) {
+      if (result.error.code === "CONFLICT") onConflict?.();
       toast({ variant: "error", title: failureMessage(result.error, column.header) });
       return null;
     }
@@ -691,7 +703,12 @@ export function DataView<Row>({
                   <table
                     data-testid="data-view-table"
                     data-print-table
-                    style={{ "--row-h": rowHeightVar(layout?.rowHeight) } as React.CSSProperties}
+                    style={
+                      {
+                        "--row-h": rowHeightVar(layout?.rowHeight),
+                        "--cell-lines": rowLines(layout?.rowHeight),
+                      } as React.CSSProperties
+                    }
                     className="w-full border-collapse border border-line text-sm"
                   >
                     <thead className="sticky top-0 z-20 print:static">
@@ -855,8 +872,17 @@ export function DataView<Row>({
                                   style={style}
                                   className={`relative ${cellClass} ${keepsOnOneLine(rendered) ? "whitespace-nowrap" : `whitespace-pre-line ${style ? "wrap-anywhere" : "wrap-break-word"}`} ${priorityClass[col.priority]}`}
                                 >
-                                  {col.edit?.kind === "rich" ? (
-                                    <div className={RICH_TEXT_BODY}>{rendered}</div>
+                                  {col.clamp ||
+                                  col.edit?.kind === "rich" ||
+                                  (typeof rendered === "string" &&
+                                    rendered !== "" &&
+                                    !keepsOnOneLine(rendered)) ? (
+                                    <ClampedCell
+                                      name={{ column: col.header, row: rowLabel(row) }}
+                                      rich={col.edit?.kind === "rich"}
+                                    >
+                                      {rendered}
+                                    </ClampedCell>
                                   ) : (
                                     rendered
                                   )}

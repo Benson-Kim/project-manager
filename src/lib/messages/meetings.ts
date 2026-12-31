@@ -177,8 +177,10 @@ export const meetings = {
   agendaEntity: "agenda item",
   pointEntity: "discussion point",
   actionEntity: "action",
-  deleteAgendaBody: "Its discussion points and actions go too. An administrator can restore them.",
-  deletePointBody: "Its actions go too. An administrator can restore them.",
+  deleteAgendaBody:
+    "Its points and actions go too. A project manager can restore them in the Recycle bin.",
+  deletePointBody:
+    "Its actions go too. A project manager can restore them from the project's Recycle bin.",
   printView: "Printable minutes",
   printMinutes: "Print minutes",
   backToMeeting: "Back to the meeting",

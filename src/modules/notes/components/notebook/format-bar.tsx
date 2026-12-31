@@ -26,6 +26,7 @@ import {
 
 import { newImage } from "../../notebook/page-model";
 import { uploadNoteImage } from "../../notebook/upload-image";
+import type { Followed } from "@/lib/edit-row-version";
 import { InlineRename } from "./inline-rename";
 import { useDismiss } from "./use-dismiss";
 
@@ -76,7 +77,7 @@ export interface FormatBarProps {
   activeSectionId: number | null;
   onSelectSection: (id: number) => void;
   onAddTab: () => void;
-  onRenameTab: (sectionId: number, title: string) => void;
+  onRenameTab: (sectionId: number, title: string, opened: Followed<number, string>) => void;
   onDeleteTab: (sectionId: number) => void;
   /** Moves a tab one place; the open tab unless another is named. */
   onMoveTab: (offset: -1 | 1, sectionId?: number) => void;
@@ -221,12 +222,15 @@ function Tabs({
                 <InlineRename
                   key={tab.NoteSectionId}
                   value={tab.Title}
+                  rowVer={tab.RowVer}
                   label={M.tabTitle}
                   testId="note-tab-title"
                   className="w-32"
-                  onDone={(title) => {
+                  onDone={(title, opened) => {
                     setRenamingId(null);
-                    if (title && title !== tab.Title) onRenameTab(tab.NoteSectionId, title);
+                    if (title && title !== tab.Title) {
+                      onRenameTab(tab.NoteSectionId, title, opened);
+                    }
                   }}
                 />
               );

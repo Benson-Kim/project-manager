@@ -1,3 +1,4 @@
+import { typeRefusal } from "@/lib/attachment-refusal";
 import type { Session } from "@/lib/auth/types";
 import { AppError, type AppErrorCode } from "@/lib/errors";
 import { extensionOf } from "@/lib/file-names";
@@ -21,6 +22,7 @@ import type { AttachmentQuota, StoredFileInput } from "../repository/attachments
 import {
   acceptsExtension,
   acceptsMimeType,
+  IMAGE_EXTENSIONS,
   IMAGE_MIME_TYPES,
   isImageOnly,
   uploadLimitLabel,
@@ -121,9 +123,12 @@ export async function handleUpload(
   const { owner, ownerId, name, inline } = query.data;
   const policy = deps.acceptPolicy(owner);
   const tooLargeMessage = messages.attachments.errors.tooLargeAt(uploadLimitLabel(policy.maxBytes));
-  const typeNotAllowedMessage = isImageOnly(policy)
-    ? messages.attachments.errors.imagesOnly
-    : messages.attachments.errors.typeNotAllowed;
+  const typeNotAllowedMessage = typeRefusal(
+    { name },
+    isImageOnly(policy)
+      ? messages.attachments.errors.imagesOnly
+      : messages.attachments.errors.typeNotAllowed,
+  );
 
   const rawLength = request.headers.get("content-length");
   let declared = Number.NaN;
@@ -198,15 +203,22 @@ export async function handleUpload(
       if (sniffed.reason === "empty")
         return fail(400, "VALIDATION", messages.attachments.errors.empty);
       logRefusal("files", "unsupported-type");
-      return fail(415, "VALIDATION", typeNotAllowedMessage);
+      const namedAsPicture = (IMAGE_EXTENSIONS as readonly string[]).includes(extensionOf(name));
+      return fail(
+        415,
+        "VALIDATION",
+        namedAsPicture ? messages.attachments.errors.notAPicture : typeNotAllowedMessage,
+      );
     }
+    const sniffedFile = { name, type: sniffed.contentType };
     if (!acceptsMimeType(policy, sniffed.contentType)) {
       logRefusal("files", "unsupported-type");
-      return fail(415, "VALIDATION", typeNotAllowedMessage);
+      return fail(415, "VALIDATION", typeRefusal(sniffedFile, typeNotAllowedMessage));
     }
     if (inline && !(IMAGE_MIME_TYPES as readonly string[]).includes(sniffed.contentType)) {
       logRefusal("files", "unsupported-type");
-      return fail(415, "VALIDATION", messages.attachments.errors.imagesOnly);
+      const refusal = typeRefusal(sniffedFile, messages.attachments.errors.imagesOnly);
+      return fail(415, "VALIDATION", refusal);
     }
     if (quota.UsedBytes + pending.size > quotaBytes) {
       return fail(422, "QUOTA_EXCEEDED");

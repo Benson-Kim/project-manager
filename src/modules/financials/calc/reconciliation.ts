@@ -35,6 +35,7 @@ export interface Reconciliation {
   planned: string | null;
   financials: FinancialReconciliation[];
   outOfSyncLines: number;
+  comparable: boolean;
   /** Two or more known figures differ by more than the tolerance of the largest. */
   hasDrift: boolean;
 }
@@ -57,13 +58,22 @@ function stepsOf(json: string): { fromFiscalYear: number; rateMicros: bigint }[]
   }
 }
 
-/** Whether known figures drift: at least two, the largest above zero, the gap over tolerance. */
+const knownOf = (figures: readonly (bigint | null)[]) =>
+  figures.filter((f): f is bigint => f !== null);
+
+/** At least two known figures, one of them above zero. */
+export function comparable(figures: readonly (bigint | null)[]): boolean {
+  const known = knownOf(figures);
+  return known.length >= 2 && known.some((f) => f > 0n);
+}
+
+/** Whether comparable figures differ by more than the tolerance of the largest. */
 export function drifts(figures: readonly (bigint | null)[]): boolean {
-  const known = figures.filter((f): f is bigint => f !== null);
-  if (known.length < 2) return false;
+  if (!comparable(figures)) return false;
+  const known = knownOf(figures);
   const max = known.reduce((a, b) => (b > a ? b : a));
   const min = known.reduce((a, b) => (b < a ? b : a));
-  return max > 0n && max - min > shareOf(max, DRIFT_TOLERANCE_MICROS);
+  return max - min > shareOf(max, DRIFT_TOLERANCE_MICROS);
 }
 
 export function reconcile(sets: ReconciliationSets): Reconciliation {
@@ -127,6 +137,7 @@ export function reconcile(sets: ReconciliationSets): Reconciliation {
       : null;
   const charter = cents(project.CharterFinancingCost);
   const wbs = cents(project.WbsTotalBudget);
+  const figures = [charter, wbs, single ? authorised : null, planned];
 
   return {
     projectId: project.ProjectId,
@@ -139,7 +150,8 @@ export function reconcile(sets: ReconciliationSets): Reconciliation {
     planned: text(planned),
     financials,
     outOfSyncLines: financials.reduce((n, f) => n + f.outOfSyncLines, 0),
-    hasDrift: drifts([charter, wbs, single ? authorised : null, planned]),
+    comparable: comparable(figures),
+    hasDrift: drifts(figures),
   };
 }
 

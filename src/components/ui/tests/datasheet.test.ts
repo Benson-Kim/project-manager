@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LookupLists } from "@/lib/lookup-lists";
 import {
+  settleEdit,
   cellChoices,
   cellWidthKind,
   emptyDraft,
@@ -12,6 +13,10 @@ import {
   isCellChanged,
   isEditableTarget,
   keepsOnOneLine,
+  rowLines,
+  isClipped,
+  CELL_CLAMP,
+  cellSends,
   rowSaveQueue,
   singleLine,
   type CellEditor,
@@ -320,4 +325,72 @@ describe("cellWidthKind", () => {
     expect(cellWidthKind({ kind: "text" })).toBe("text");
     expect(cellWidthKind({ kind: "select" })).toBe("select");
   });
+});
+
+describe("settling an edited cell", () => {
+  it("saves typed text when nobody else changed the field", () => {
+    expect(settleEdit("text", "Old", "Mine", "Old")).toBe("save");
+  });
+
+  it("refuses when the field changed under the edit, so theirs is not replaced", () => {
+    expect(settleEdit("text", "Old", "Mine", "Theirs")).toBe("stale");
+    expect(settleEdit("rich", "<p>Old</p>", "<p>Mine</p>", "<p>Theirs</p>")).toBe("stale");
+  });
+
+  it("writes nothing for an untouched or retyped value, even after another change", () => {
+    expect(settleEdit("text", "Old", "Old", "Theirs")).toBe("unchanged");
+    expect(settleEdit("text", "Old", " Old ", "Old")).toBe("unchanged");
+    expect(settleEdit("rich", "<p>Old</p>", "<p>Old</p>", "<p>Theirs</p>")).toBe("unchanged");
+  });
+
+  it("writes nothing when both arrived at the same text", () => {
+    expect(settleEdit("text", "Old", "Same", "Same")).toBe("unchanged");
+  });
+});
+
+describe("the line limit of a list cell", () => {
+  it.each([
+    [undefined, 4],
+    [36, 4],
+    [44, 4],
+    [88, 4],
+    [208, 10],
+  ])("a row height of %s shows %i lines", (height, lines) => expect(rowLines(height)).toBe(lines));
+
+  it("counts a box as cutting its content only past a pixel of rounding", () => {
+    expect(isClipped(88, 88)).toBe(false);
+    expect(isClipped(89, 88)).toBe(false);
+    expect(isClipped(90, 88)).toBe(true);
+  });
+
+  it("lifts the limit on paper", () => expect(CELL_CLAMP).toContain("print:max-h-none"));
+});
+
+describe("cellSends: text left while a cell's save is in flight", () => {
+  it("sends it behind that save, with the row that save wrote", async () => {
+    const queue = rowSaveQueue<{ rowVer: number; text: string }>();
+    const sends = cellSends();
+    const written: string[] = [];
+    const save = async (value: string) => {
+      const isLast = sends.start(value);
+      await queue(1, { rowVer: 1, text: "old" }, async (row) => {
+        written.push(`${value} on ${row.rowVer}`);
+        return { rowVer: row.rowVer + 1, text: value };
+      });
+      return isLast();
+    };
+
+    const first = save("one");
+    expect(sends.follows("text", "one")).toBe(false);
+    expect(sends.follows("text", "one two")).toBe(true);
+    const second = save("one two");
+
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(written).toEqual(["one on 1", "one two on 2"]);
+    expect(sends.busy()).toBe(false);
+  });
+
+  it("has nothing to follow when no save is in flight", () =>
+    expect(cellSends().follows("text", "typed")).toBe(false));
 });

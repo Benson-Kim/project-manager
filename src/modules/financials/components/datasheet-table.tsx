@@ -9,6 +9,7 @@ import {
   rowHeightVar,
   failureMessage,
   isEditableTarget,
+  type CellSaveResult,
 } from "@/components/ui/data-view/datasheet";
 import {
   cellClass,
@@ -88,8 +89,8 @@ export function RecordRow<Row>({
   label: string;
   /** A cell's hover note. */
   cellTitle?: (column: DataViewColumn<Row>) => string | undefined;
-  /** Resolves true when saved; false puts the row's value back. */
-  onSave: (column: DataViewColumn<Row>, value: string) => Promise<boolean>;
+  /** Resolves true when saved; false puts the row's value back, "conflict" keeps what was typed. */
+  onSave: (column: DataViewColumn<Row>, value: string) => Promise<CellSaveResult>;
   onOpen: () => void;
   /** More buttons after ↗ (e.g. move up and down). */
   actions?: React.ReactNode;
@@ -183,6 +184,9 @@ export function useDatasheetFeedback() {
     failed: (
       error: { code?: string; message: string; fieldErrors?: Record<string, string[]> },
       column?: string,
-    ) => toast({ variant: "error", title: failureMessage(error, column) }),
+    ) => {
+      toast({ variant: "error", title: failureMessage(error, column) });
+      if (error.code === "CONFLICT") router.refresh();
+    },
   };
 }

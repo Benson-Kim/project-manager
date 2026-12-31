@@ -17,6 +17,7 @@ import {
   errors as errorsMessages,
   feedback as feedbackMessages,
 } from "@/lib/messages/common";
+import { editRowVer, sameBy } from "@/lib/edit-row-version";
 import {
   createUserAction,
   deactivateUserAction,
@@ -278,6 +279,8 @@ export function AddUserButton() {
 
 type Open = "edit" | "reset" | "deactivate" | null;
 
+const sameProfile = sameBy((user: AdminUser) => [user.displayName, user.email, user.role]);
+
 /**
  * Edit, Reset password and Deactivate/Reactivate for one row. Your own row cannot change its role,
  * deactivate or reset (you use Change password); the procs refuse those and the last active
@@ -285,6 +288,7 @@ type Open = "edit" | "reset" | "deactivate" | null;
  */
 export function UserActions({ user, isSelf }: { user: AdminUser; isSelf: boolean }) {
   const [open, setOpen] = useState<Open>(null);
+  const [started, setStarted] = useState(user);
   const save = useSave();
   const { toast } = useToast();
   const [busy, start] = useTransition();
@@ -312,7 +316,13 @@ export function UserActions({ user, isSelf }: { user: AdminUser; isSelf: boolean
 
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      <Button variant="secondary" onClick={() => setOpen("edit")}>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setStarted(user);
+          setOpen("edit");
+        }}
+      >
         {U.edit}
       </Button>
       {!isSelf ? (
@@ -373,7 +383,7 @@ export function UserActions({ user, isSelf }: { user: AdminUser; isSelf: boolean
           onSubmit={(values) =>
             save.submit(
               adminUpdateUserInput,
-              { ...values, ...fixed },
+              { ...values, ...fixed, rowVer: editRowVer(started, user, sameProfile) },
               updateUserAction,
               feedbackMessages.saved,
               close,

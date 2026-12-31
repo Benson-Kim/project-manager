@@ -11,6 +11,7 @@ import {
 import { notifySaved } from "@/lib/cross-window";
 import { datasheet } from "@/lib/messages/common";
 import { createSerialQueue, type SerialQueue } from "@/lib/serial-queue";
+import { isEmptyRichText } from "@/lib/rich-text/schema";
 
 /**
  * Datasheet mode of the DataView: in list
@@ -172,6 +173,33 @@ export function rowSaveQueue<Row>() {
   };
 }
 
+/**
+ * The saves of one cell under way. Text left while one is in flight is sent after it, and only the
+ * last save settles the cell.
+ */
+export function cellSends() {
+  let last: { value: string } | null = null;
+  return {
+    /** Whether leaving with `next` needs a save of its own behind the one in flight. */
+    follows: (kind: CellKind, next: string): boolean =>
+      last !== null && isCellChanged(kind, last.value, next),
+    busy: (): boolean => last !== null,
+    /** Marks a save as sent; the answer says whether it is still the last one. */
+    start(value: string): () => boolean {
+      const mine = { value };
+      last = mine;
+      return () => {
+        if (last !== mine) return false;
+        last = null;
+        return true;
+      };
+    },
+  };
+}
+
+/** A cell save's answer: a conflict keeps the typed text in the cell. */
+export type CellSaveResult = boolean | "conflict";
+
 /** Form values as the record sheet's FormData would send them. */
 export type FormValues = Record<string, string | string[]>;
 
@@ -249,6 +277,24 @@ export function isCellChanged(kind: CellKind, original: string, next: string): b
   return kind === "text" ? original.trim() !== next.trim() : original !== next;
 }
 
+/** What closing an edited cell does with what was typed. */
+export type EditOutcome = "unchanged" | "stale" | "save";
+
+/**
+ * `base` is the value the edit started from and `served` the row's value now. They differ when
+ * someone else, or another window, saved the field meanwhile: the typed text must not replace
+ * theirs.
+ */
+export function settleEdit(
+  kind: CellKind,
+  base: string,
+  typed: string,
+  served: string,
+): EditOutcome {
+  if (!isCellChanged(kind, base, typed) || !isCellChanged(kind, served, typed)) return "unchanged";
+  return isCellChanged(kind, base, served) ? "stale" : "save";
+}
+
 /** A fresh new-entry draft for the editable columns, keyed by form field (starting values or ""). */
 export function emptyDraft<Row>(editors: readonly CellEditor<Row>[]): Record<string, string> {
   return Object.fromEntries(editors.map((editor) => [editor.field, editor.initial ?? ""]));
@@ -265,6 +311,11 @@ export function hasDraft(
   return Object.entries(draft).some(
     ([field, value]) => value.trim() !== "" && value !== (base[field] ?? ""),
   );
+}
+
+/** A rich editor's HTML as a draft value: "" when it shows nothing. */
+export function typedRichText(html: string): string {
+  return isEmptyRichText(html) ? "" : html;
 }
 
 /** The fields an action rejected, from ActionResult.error.fieldErrors keys. */
@@ -352,9 +403,29 @@ export const DEFAULT_ROW_HEIGHT = 36;
 export const rowHeightVar = (height?: number): string =>
   height === undefined ? "var(--row-h-min)" : `${height}px`;
 
-/** Rich text in a cell wraps and shows in full, as plain text does; only a picture is kept small. */
+const CELL_LINES = 4;
+const CELL_LINE_PX = 20;
+const CELL_PADDING_PX = 8;
+
+/** The lines a list cell shows at rest: four, or as many as a dragged row holds. */
+export const rowLines = (height?: number): number =>
+  height === undefined
+    ? CELL_LINES
+    : Math.max(CELL_LINES, Math.floor((height - CELL_PADDING_PX) / CELL_LINE_PX));
+
+/** Whether a box hides part of its content; a pixel of rounding does not count. */
+export const isClipped = (contentHeight: number, boxHeight: number): boolean =>
+  contentHeight - boxHeight > 1;
+
+/** A box cut at the line limit, open while it is being used, when it failed and on paper. */
+export const CELL_CLAMP =
+  "max-h-[calc(var(--cell-lines,4)*1lh+2*var(--cell-pad,0px))] overflow-hidden " +
+  "focus:max-h-none focus-within:max-h-none data-open:max-h-none aria-invalid:max-h-none print:max-h-none";
+
+/** Rich text in a cell wraps as plain text does; a picture is kept small. */
 export const RICH_TEXT_BODY =
-  "block w-full min-w-0 wrap-anywhere [&_img]:max-h-32 print:[&_img]:max-h-none";
+  "block w-full min-w-0 wrap-anywhere [&_img]:max-h-[min(8rem,calc(var(--cell-lines,4)*1lh))] " +
+  "print:[&_img]:max-h-none";
 
 /** Minimum width per kind so cells stay readable. */
 export const CELL_WIDTH: Record<CellKind, string> = {

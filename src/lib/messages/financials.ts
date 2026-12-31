@@ -613,6 +613,7 @@ export const financialControl = {
     title: "Budget figures",
     drift: "Figures differ",
     inLine: "Figures agree",
+    nothingToCompare: "Nothing to compare yet",
     mixed: "Mixed currencies",
     mixedNote:
       "Budgets are in more than one currency, so they are listed per budget, not added up.",

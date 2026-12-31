@@ -1,5 +1,6 @@
 "use client";
 
+import { FullscreenLaserButton } from "@/components/shell/laser-pointer";
 import { Spinner } from "@/components/ui/spinner";
 import { feedback as feedbackMessages } from "@/lib/messages/common";
 import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
@@ -204,6 +205,7 @@ export function WbsToolbar(props: WbsToolbarProps) {
             onChange={props.fullscreen.onChange}
             testId="wbs-fullscreen"
           />
+          <FullscreenLaserButton />
         </div>
         <Command label={W.expandAll} command={props.expandAll} testId="wbs-expand-all" />
         <Command label={W.collapseAll} command={props.collapseAll} testId="wbs-collapse-all" />

@@ -173,6 +173,8 @@ describe("watchlist filters and sorting", () => {
   it("filters by one colour or shows all", () => {
     expect(filterByRag(rows, "Red").map((r) => r.ProjectId)).toEqual([2]);
     expect(filterByRag(rows, "All")).toHaveLength(4);
+    expect(filterByRag(rows, "Green").map((r) => r.ProjectId)).toEqual([1]);
+    expect(filterByRag(rows, "Amber").map((r) => r.ProjectId)).toEqual([3]);
     expect(parseRagFilter("Amber")).toBe("Amber");
     expect(parseRagFilter("Purple")).toBe("All");
     expect(parseRagFilter(null)).toBe("All");
@@ -185,6 +187,12 @@ describe("watchlist filters and sorting", () => {
       "Beta",
       "Delta",
     ]);
+  });
+
+  it("does not count a project that is not rated as amber or red", () => {
+    const kpis = portfolioKpis(rows, new Date("2026-12-10"));
+    expect(kpis.amberOrRed).toBe(2);
+    expect(kpis.activeProjects).toBe(4);
   });
 
   it("sorts burn highest first with unknown values last", () => {
@@ -217,7 +225,9 @@ describe("health markup", () => {
     const html = renderToStaticMarkup(React.createElement(RagPill, { rag: "Amber" }));
     expect(html).toContain("Amber");
     expect(html).toContain('data-rag="Amber"');
-    expect(renderToStaticMarkup(React.createElement(RagPill, { rag: null }))).toContain("Not set");
+    expect(renderToStaticMarkup(React.createElement(RagPill, { rag: null }))).toContain(
+      "Not rated yet",
+    );
   });
 
   it("a project missing from the summary says it is not tracked instead of showing zeros", () => {

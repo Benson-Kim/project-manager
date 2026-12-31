@@ -1,3 +1,4 @@
+import { isStorable } from "../model/pictures";
 import { BOARD_SCENE_VERSION, UNSTORED_ELEMENT_TYPES, type BoardScene } from "../model/scene";
 
 /** The element fields the board reads; Excalidraw's elements and stored ones both have them. */
@@ -15,13 +16,18 @@ export type EditorAppState = {
 };
 
 export function toBoardScene(
+  whiteboardId: number,
   elements: readonly SceneElement[],
   appState: EditorAppState,
+  keeps: (element: SceneElement) => boolean = (element) => isStorable(whiteboardId, element),
 ): BoardScene {
   return {
     version: BOARD_SCENE_VERSION,
     elements: elements
-      .filter((element) => !element.isDeleted && !UNSTORED_ELEMENT_TYPES.has(String(element.type)))
+      .filter(
+        (element) =>
+          !element.isDeleted && !UNSTORED_ELEMENT_TYPES.has(String(element.type)) && keeps(element),
+      )
       .map((element) => ({ ...element })),
     appState: {
       viewBackgroundColor: appState.viewBackgroundColor,
@@ -67,7 +73,10 @@ export class SceneChangeGate {
   private lastSentKey: string;
   private lastSeenVersion: string | null = null;
 
-  constructor(initialScene: BoardScene) {
+  constructor(
+    private readonly whiteboardId: number,
+    initialScene: BoardScene,
+  ) {
     this.lastSentKey = sceneKey(initialScene);
   }
 
@@ -84,7 +93,7 @@ export class SceneChangeGate {
   }
 
   take(elements: readonly SceneElement[], appState: EditorAppState): BoardScene | null {
-    const scene = toBoardScene(elements, appState);
+    const scene = toBoardScene(this.whiteboardId, elements, appState);
     const key = sceneKey(scene);
     if (key === this.lastSentKey) return null;
     this.lastSentKey = key;

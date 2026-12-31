@@ -102,6 +102,7 @@ describe("saveWhiteboardAction", () => {
       WhiteboardId: 7,
       BoardJson: JSON.stringify(board),
       RowVer: 11,
+      QuotaBytes: 2048 * 1024 * 1024,
       ActorUserId: 5,
     });
     expect(revalidatePath).not.toHaveBeenCalled();

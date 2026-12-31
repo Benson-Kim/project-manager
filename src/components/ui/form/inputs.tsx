@@ -97,8 +97,8 @@ export const Switch = forwardRef<HTMLInputElement, SwitchProps>(function Switch(
     <label
       className={`flex min-h-control cursor-pointer items-center justify-between gap-3 ${className ?? ""}`}
     >
-      <span className="text-sm text-ink">{label}</span>
-      <span className="relative inline-flex">
+      <span className="min-w-0 break-words text-sm text-ink">{label}</span>
+      <span className="relative inline-flex shrink-0">
         {/* Transparent over the track, so the native input itself takes the click. */}
         <input
           ref={ref}

@@ -13,6 +13,7 @@ import { whiteboard as whiteboardMessages } from "@/lib/messages/diagrams";
 import { firstError } from "@/lib/action-error";
 import { createWhiteboardAction, renameWhiteboardAction } from "../actions";
 import { WHITEBOARD_NAME_MAX } from "../schemas/whiteboard";
+import { renameFromOpened } from "@/components/shell/rename-from-opened";
 import type { WithRowVer } from "@/components/shell/use-drawing-save";
 
 const M = whiteboardMessages;
@@ -24,12 +25,13 @@ export function WhiteboardForm({
   onDone,
 }: {
   projectId: number | null;
-  rename?: { whiteboardId: number; name: string; withRowVer: WithRowVer };
+  rename?: { whiteboardId: number; name: string; rowVer: number; withRowVer: WithRowVer };
   /** Closes the dialog the form sits in; given, the form also shows Cancel. */
   onDone?: () => void;
 }) {
   const router = useRouter();
   const [name, setName] = useState(rename?.name ?? "");
+  const [opened] = useState(() => ({ name: rename?.name ?? "", rowVer: rename?.rowVer ?? 0 }));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useSingleSave();
 
@@ -38,7 +40,7 @@ export function WhiteboardForm({
     startTransition(async () => {
       try {
         if (rename) {
-          const result = await rename.withRowVer((rowVer) =>
+          const result = await renameFromOpened(opened, rename.name, rename.withRowVer, (rowVer) =>
             renameWhiteboardAction({ whiteboardId: rename.whiteboardId, name, rowVer }),
           );
           if (!result.ok) return setError(firstError(result.error));

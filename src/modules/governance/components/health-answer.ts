@@ -45,7 +45,7 @@ export function healthChecks(summary: ProjectHealthSummary): HealthCheck[] {
 
 export interface HealthAnswer {
   /** "changing": the colour and the causes were read either side of a change. */
-  state: "causes" | "clear" | "changing";
+  state: "causes" | "clear" | "unrated" | "changing";
   rag: HealthRag | null;
   /** The status of a project that is over; null while it is being run. */
   finishedStatus: string | null;
@@ -60,7 +60,13 @@ export interface HealthAnswer {
  */
 export function healthAnswer(summary: ProjectHealthSummary, causes: HealthCause[]): HealthAnswer {
   const state =
-    causes.length > 0 ? "causes" : summary.ComputedHealthRag === "Green" ? "clear" : "changing";
+    causes.length > 0
+      ? "causes"
+      : summary.ComputedHealthRag === "Green"
+        ? "clear"
+        : summary.ComputedHealthRag === null
+          ? "unrated"
+          : "changing";
   return {
     state,
     rag:

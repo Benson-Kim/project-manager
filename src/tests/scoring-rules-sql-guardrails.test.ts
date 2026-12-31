@@ -35,6 +35,12 @@ describe("progress and health rules shown in Settings", () => {
     expect([...reds.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()).toEqual(red.sort());
   });
 
+  it("gives Green only to a project with something to measure", () => {
+    const body = code("db/procs/project/ufn_Project_HealthMetrics.sql");
+    expect(body).toContain("WHEN m.HasMeasure = 1 THEN 'Green' END");
+    expect(body).not.toContain("ELSE 'Green'");
+  });
+
   it("names the budget limits the health colour uses", () => {
     const body = code("db/procs/project/ufn_Project_HealthMetrics.sql");
     expect(body).toContain("m.BurnPct > 100 OR");

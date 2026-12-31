@@ -28,6 +28,8 @@ test("the print view of a report prints it and leads back to it", async ({ page 
   await page.goto(`/projects/${id}/governance/reports`);
   await page.getByTestId("new-report").click();
   await page.getByLabel(R.reportTitle).fill(title);
+  // The new project has nothing to rate from, so the status is chosen.
+  await page.getByLabel(R.overallRag).selectOption("Green");
   await page.getByRole("button", { name: R.startReport }).click();
   await page.getByRole("link", { name: title, exact: true }).click();
   await page.waitForURL(/\/governance\/reports\/\d+$/);
@@ -59,6 +61,8 @@ test("the latest status on the project page opens that report", async ({ page })
   await page.goto(`/projects/${id}/governance/reports`);
   await page.getByTestId("new-report").click();
   await page.getByLabel(R.reportTitle).fill(title);
+  // The new project has nothing to rate from, so the status is chosen.
+  await page.getByLabel(R.overallRag).selectOption("Green");
   await page.getByRole("button", { name: R.startReport }).click();
   await page.getByRole("link", { name: title, exact: true }).click();
   await page.waitForURL(/\/governance\/reports\/\d+$/);

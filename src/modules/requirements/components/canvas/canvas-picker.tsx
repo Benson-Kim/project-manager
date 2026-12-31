@@ -119,7 +119,7 @@ export function CanvasPicker({
         <>
           <Dialog {...dialog("edit")} title={M.editCanvas}>
             <CanvasForm
-              key={`${current.RequirementCanvasId}:${current.RowVer}`}
+              key={current.RequirementCanvasId}
               projectId={projectId}
               deliverableOptions={deliverableOptions}
               canvas={current}

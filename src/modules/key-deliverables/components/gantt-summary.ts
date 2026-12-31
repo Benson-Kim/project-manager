@@ -1,6 +1,7 @@
 import { toDateInput } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { itemProgress, type ProgressRollup, type Wbs } from "../schemas/wbs";
+import { datesText } from "./gantt-dates";
 
 const W = messages.keyDeliverables.wbs;
 
@@ -15,12 +16,13 @@ export function ganttSummary(projectName: string, wbs: Wbs, rollup: ProgressRoll
   for (const id of wbs.order) {
     const { item, code, depth, start, end } = wbs.nodes.get(id)!;
     const name = item.name || messages.keyDeliverables.deliverableFallback(id);
-    const from = toDateInput(start);
-    const to = toDateInput(end);
-    const dates = !from || !to ? W.noDates : from === to ? from : `${from} – ${to}`;
     const facts = item.isMilestone
-      ? [W.board.summaryMilestone(from || W.noDates)]
-      : [`${Math.round(progress.get(id) ?? 0)}%`, dates, ...(item.priority ? [item.priority] : [])];
+      ? [W.board.summaryMilestone(toDateInput(start) || W.noDates)]
+      : [
+          `${Math.round(progress.get(id) ?? 0)}%`,
+          datesText(start, end),
+          ...(item.priority ? [item.priority] : []),
+        ];
     lines.push(`${"  ".repeat(depth - 1)}${code} ${name}: ${facts.join(", ")}`);
   }
   return lines.join("\n");

@@ -27,6 +27,7 @@ import { MAX_REGISTER_COLUMNS, type RegisterColumn } from "@/lib/custom-columns/
 import { moveKey, orderColumns } from "@/lib/list-layout";
 import {
   NO_DRAFTS,
+  asOpened,
   columnSteps,
   hasBlankName,
   moveAddedColumns,
@@ -164,6 +165,7 @@ function ColumnsEditor({
   const now: ColumnsNow = { ...space, everyProject };
   const { builtIns, columns } = now;
   const { saveOwnNames } = actions;
+  const [opened, setOpened] = useState(now);
   const [drafts, setDrafts] = useState<ColumnDrafts>(NO_DRAFTS);
   const [order, setOrder] = useState(() => layout.columns.map((column) => column.key));
   const [height, setHeight] = useState(layout.rowHeight);
@@ -213,17 +215,18 @@ function ColumnsEditor({
         asksFor();
         return true;
       };
-      let current = now;
+      let current = asOpened(opened, now);
       if (ordered && can.update && columns.length > 1) {
         const ids = keys.flatMap((key) => addedBy.get(key)?.ColumnId ?? []);
         const moved = await moveAddedColumns(columns, ids, actions.moveColumn);
         if (stop(moved)) return;
-        if (moved.ok) current = { ...now, columns: moved.data };
+        if (moved.ok) current = asOpened(opened, { ...now, columns: moved.data });
       }
       const steps = columnSteps(current, drafts, actions);
       for (const [index, step] of steps.entries()) {
         if (stop(await step.run())) return;
         setDrafts(step.saved);
+        if (step.reopened) setOpened(step.reopened);
         if (renamed.length > 0 && index === (everyProject ? 0 : renamed.length - 1)) named = true;
       }
       if (everywhere && saveOwnNames) {

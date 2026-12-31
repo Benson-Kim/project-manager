@@ -7,6 +7,7 @@ import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { notifySaved } from "@/lib/cross-window";
+import { editRowVer, sameBy } from "@/lib/edit-row-version";
 import { toDateInput } from "@/lib/format";
 import { localWallClock } from "@/lib/local-time";
 import { app as appMessages } from "@/lib/messages/common";
@@ -27,6 +28,13 @@ const P = todoItemsMessages.planner;
 
 type Form = CalendarForm & { dueDate: string };
 
+const sameSchedule = sameBy((r: TodoItemListRow) => [
+  r.StartDate,
+  r.DueDate,
+  r.ScheduledStart,
+  r.ScheduledEnd,
+]);
+
 /**
  * The to-do list's Calendar cell: opens a pop-up that books the to-do on the planner for a
  * day, its end running on to the next when it passes midnight. Several things at the same time are allowed: while a time is picked, a quiet note names
@@ -44,6 +52,7 @@ export function TodoCalendarButton({
 }) {
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
+  const [opened, setOpened] = useState(row);
   const [overlaps, setOverlaps] = useState<{ key: string; note: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -52,6 +61,7 @@ export function TodoCalendarButton({
   const dueDate = toDateInput(row.DueDate);
 
   function open() {
+    setOpened(row);
     const initial = defaultCalendarForm(
       {
         start: booked?.start ?? null,
@@ -100,16 +110,18 @@ export function TodoCalendarButton({
 
   async function save(current: Form) {
     const slot = slotFromForm(current);
-    let rowVer = row.RowVer;
+    let rowVer = editRowVer(opened, row, sameSchedule);
     if (!row.Repeats && (current.day !== startDate || current.dueDate !== dueDate)) {
       const updated = await updateTodoItemAction({
         ...todoItemFormValues(row),
+        rowVer: String(rowVer),
         startDate: current.day,
         dueDate: current.dueDate,
         localNow: localWallClock(),
       });
       if (!updated.ok) return setError(updated.error.message);
       rowVer = updated.data.RowVer;
+      setOpened({ ...row, ...updated.data });
     }
     const result = await scheduleTodoItemAction({
       todoItemId: row.TodoItemId,

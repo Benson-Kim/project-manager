@@ -64,6 +64,7 @@ export function NotesView({
       key: "Title",
       header: M.notebookTitle,
       priority: 1,
+      clamp: true,
       render: (r) => (
         <Link href={noteHref(r, find)} className="font-medium text-accent">
           {label(r)}
@@ -76,6 +77,7 @@ export function NotesView({
             key: "ProjectName",
             header: projectPickerMessages.header,
             priority: 2 as const,
+            clamp: true,
             render: (r: NoteListRow) => (
               <ProjectLink projectId={r.ProjectId}>
                 {r.ProjectName ?? projectPickerMessages.none}

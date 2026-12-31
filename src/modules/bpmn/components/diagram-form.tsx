@@ -12,6 +12,7 @@ import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { firstError } from "@/lib/action-error";
 import { createDiagramAction, renameDiagramAction } from "../actions";
 import { DIAGRAM_NAME_MAX } from "../model/diagram";
+import { renameFromOpened } from "@/components/shell/rename-from-opened";
 import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { notifySaved } from "@/lib/cross-window";
 
@@ -27,6 +28,7 @@ export function DiagramForm({
   rename?: {
     diagramId: number;
     name: string;
+    rowVer: number;
     withRowVer: WithRowVer;
   };
   /** Closes the dialog the form sits in; given, the form also shows Cancel. */
@@ -34,6 +36,7 @@ export function DiagramForm({
 }) {
   const router = useRouter();
   const [name, setName] = useState(rename?.name ?? "");
+  const [opened] = useState(() => ({ name: rename?.name ?? "", rowVer: rename?.rowVer ?? 0 }));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useSingleSave();
 
@@ -42,8 +45,12 @@ export function DiagramForm({
     startTransition(async () => {
       try {
         if (rename) {
-          const result = await rename.withRowVer((rowVer) =>
-            renameDiagramAction({ diagramId: rename.diagramId, name, rowVer }),
+          const result = await renameFromOpened(opened, rename.name, rename.withRowVer, (rowVer) =>
+            renameDiagramAction({
+              diagramId: rename.diagramId,
+              name,
+              rowVer,
+            }),
           );
           if (!result.ok) return setError(firstError(result.error));
           onDone?.();

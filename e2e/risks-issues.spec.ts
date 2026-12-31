@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
-import { expectListed, expectNotListed } from "./support/datasheet";
+import { expectListed, expectNotListed, waitForHydrated } from "./support/datasheet";
 import { expectFocusOnInvalid } from "./support/form";
 
 /**
@@ -98,6 +98,144 @@ test("edit a seeded record — the new text persists in the list", async ({ page
 
   await page.goto(`/projects/2/risks-issues?q=${encodeURIComponent(updated)}`);
   await expectListed(page, updated);
+});
+
+/** The loaded editor, not the box that holds keys typed while it loads. */
+const editorIn = (holder: Locator) => holder.locator('[contenteditable="true"]');
+
+async function typeNewRisk(page: Page, text: string) {
+  await page.goto("/projects/2/risks-issues");
+  const row = page.getByTestId("datasheet-add-row");
+  const cell = row.getByRole("button", {
+    name: messages.datasheet.newEntryField(messages.risksIssues.description),
+  });
+  await waitForHydrated(cell);
+  await cell.click();
+  const panel = page.getByTestId("rich-cell-panel");
+  await editorIn(panel).fill(text);
+  return { row, cell, panel };
+}
+
+const addButton = (row: Locator) => row.getByRole("button", { name: messages.datasheet.addEntry });
+
+test("new-entry row: one press of the tick adds the text still in the editor", async ({ page }) => {
+  const description = `E2E tick risk ${Date.now()}`;
+  const { row } = await typeNewRisk(page, description);
+  await addButton(row).click();
+  await expect(row.getByTestId("datasheet-not-added")).toHaveCount(0);
+  await expect(row).not.toContainText(description);
+  await expect(row.locator("[data-rich-cell]").first()).toBeFocused();
+  await expectListed(page, description);
+});
+
+test("new-entry row: tab on, choose a priority, one press of the tick adds", async ({ page }) => {
+  const description = `E2E tab risk ${Date.now()}`;
+  const { row, panel } = await typeNewRisk(page, description);
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("button", { name: messages.datasheet.largerEditor })).toBeFocused();
+  await row
+    .getByRole("combobox", {
+      name: messages.datasheet.newEntryField(messages.risksIssues.priority),
+    })
+    .selectOption({ index: 1 });
+  await addButton(row).click();
+  await expect(row.getByTestId("datasheet-not-added")).toHaveCount(0);
+  await expectListed(page, description);
+});
+
+test("new-entry row: Escape and Cancel drop the typed text", async ({ page }) => {
+  const { row, cell, panel } = await typeNewRisk(page, "Dropped by Escape");
+  await expect(row.getByTestId("datasheet-not-added")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(row.getByTestId("datasheet-not-added")).toHaveCount(0);
+  await expect(addButton(row)).toBeDisabled();
+
+  await cell.click();
+  await editorIn(panel).fill("Dropped by Cancel");
+  await panel.getByRole("button", { name: messages.actions.cancel }).click();
+  await expect(row.getByTestId("datasheet-not-added")).toHaveCount(0);
+  await expect(row).not.toContainText("Dropped by");
+});
+
+test("new-entry row: text saved from the larger editor is added", async ({ page }) => {
+  const description = `E2E larger risk ${Date.now()}`;
+  const { row, panel } = await typeNewRisk(page, "Draft");
+  await panel.getByRole("button", { name: messages.datasheet.largerEditor }).click();
+  const zoom = page.getByTestId("rich-cell-zoom");
+  await editorIn(zoom).fill(description);
+  await page.getByTestId("rich-cell-save").click();
+  await expect(zoom).toHaveCount(0);
+  await addButton(row).click();
+  await expectListed(page, description);
+});
+
+test("letters typed while the editor loads are kept", async ({ page }) => {
+  await page.goto("/projects/2/risks-issues");
+  const row = page.getByTestId("datasheet-add-row");
+  const cell = row.getByRole("button", {
+    name: messages.datasheet.newEntryField(messages.risksIssues.description),
+  });
+  await waitForHydrated(cell);
+  await cell.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Typed at once, with spaces");
+  await expect(editorIn(page.getByTestId("rich-cell-panel"))).toHaveText(
+    "Typed at once, with spaces",
+  );
+});
+
+test("Cancel in the larger editor goes back to the text it opened with", async ({ page }) => {
+  const { panel } = await typeNewRisk(page, "Small");
+  await panel.getByRole("button", { name: messages.datasheet.largerEditor }).click();
+  const zoom = page.getByTestId("rich-cell-zoom");
+  await editorIn(zoom).fill("Small and more");
+  await page.getByRole("dialog").getByRole("button", { name: messages.actions.cancel }).click();
+  await expect(editorIn(panel)).toHaveText("Small");
+});
+
+test("Ctrl+S saves an open cell", async ({ page }) => {
+  const description = `E2E shortcut risk ${Date.now()}`;
+  await typeNewRisk(page, description);
+  await page.keyboard.press("Control+s");
+  await expect(page.getByTestId("rich-cell-panel")).toHaveCount(0);
+  await page
+    .getByTestId("datasheet-add-row")
+    .getByRole("button", { name: messages.datasheet.addEntry })
+    .click();
+  await expectListed(page, description);
+});
+
+test("a save from a second tab is not replaced by the first", async ({ page, context }) => {
+  const description = `E2E two tabs ${Date.now()}`;
+  const { row } = await typeNewRisk(page, description);
+  await addButton(row).click();
+  await expectListed(page, description);
+  const listed = `/projects/2/risks-issues?q=${encodeURIComponent(description)}`;
+  const descriptionCell = (on: Page) =>
+    on.getByRole("row").filter({ hasText: description }).locator("[data-rich-cell]").first();
+
+  await page.goto(listed);
+  await waitForHydrated(descriptionCell(page));
+  await descriptionCell(page).click();
+  await editorIn(page.getByTestId("rich-cell-panel")).fill(`${description} first`);
+
+  const second = await context.newPage();
+  await second.goto(listed);
+  await waitForHydrated(descriptionCell(second));
+  await descriptionCell(second).click();
+  await editorIn(second.getByTestId("rich-cell-panel")).fill(`${description} second`);
+  await second.getByTestId("rich-cell-save").click();
+  await expect(second.getByTestId("rich-cell-panel")).toHaveCount(0);
+
+  await page.bringToFront();
+  await expect(page.getByText(`${description} second`).first()).toBeAttached();
+  await page.getByTestId("rich-cell-save").click();
+  await expect(
+    page.getByTestId("toast-error").filter({ hasText: messages.errors.CONFLICT }).first(),
+  ).toBeVisible();
+  await expect(editorIn(page.getByTestId("rich-cell-panel"))).toHaveText(`${description} first`);
+  await second.reload();
+  await expectListed(second, `${description} second`);
 });
 
 test("category filter — Risk only shows Risk rows", async ({ page }) => {

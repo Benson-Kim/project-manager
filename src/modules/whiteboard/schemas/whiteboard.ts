@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { rowVerSchema } from "@/lib/schemas/row-ver";
+import { isPicture, isStorable, readPictureFileId } from "../model/pictures";
 import {
   BOARD_JSON_MAX_LENGTH,
   BOARD_SCENE_VERSION,
@@ -20,14 +21,17 @@ const elementSchema = z
     id: z.string().min(1).max(100),
     type: z.string().min(1).max(40),
   })
-  .refine((element) => !UNSTORED_ELEMENT_TYPES.has(element.type), { path: ["type"] });
+  .refine((element) => !UNSTORED_ELEMENT_TYPES.has(element.type), { path: ["type"] })
+  .refine((element) => !isPicture(element) || readPictureFileId(element.fileId) !== null, {
+    path: ["fileId"],
+  });
 
 const appStateSchema = z.object({
   viewBackgroundColor: z.string().min(1).max(64),
   gridSize: z.number().int().min(1).max(200).nullable().optional(),
 });
 
-/** Stored BoardJson: no images and no `files` in v1; appState keeps only the background and grid. */
+/** Stored BoardJson: a picture is named, never held; appState keeps only the background and grid. */
 export const boardSceneSchema = z
   .strictObject({
     version: z.literal(BOARD_SCENE_VERSION),
@@ -64,6 +68,7 @@ export type WhiteboardSummary = z.infer<typeof whiteboardSummarySchema>;
 export const whiteboardRowSchema = whiteboardSummarySchema.extend({
   ProjectId: z.number().int().nullable(),
   BoardJson: z.string(),
+  MakerMayDelete: z.boolean(),
 });
 export type WhiteboardRow = z.infer<typeof whiteboardRowSchema>;
 
@@ -87,11 +92,16 @@ export const renameWhiteboardInput = z.strictObject({
 });
 export type RenameWhiteboardInput = z.infer<typeof renameWhiteboardInput>;
 
-export const saveWhiteboardInput = z.strictObject({
-  whiteboardId: whiteboardIdSchema,
-  board: boardSceneSchema,
-  rowVer: rowVerSchema,
-});
+export const saveWhiteboardInput = z
+  .strictObject({
+    whiteboardId: whiteboardIdSchema,
+    board: boardSceneSchema,
+    rowVer: rowVerSchema,
+  })
+  .refine(
+    ({ whiteboardId, board }) => board.elements.every((each) => isStorable(whiteboardId, each)),
+    { path: ["board"] },
+  );
 export type SaveWhiteboardInput = z.infer<typeof saveWhiteboardInput>;
 
 export const deleteWhiteboardInput = z.strictObject({

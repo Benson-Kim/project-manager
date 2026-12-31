@@ -43,6 +43,7 @@ const columns: DataViewColumn<Row>[] = [
     // A parking lot item is prose: it wraps in the sheet's textarea, so it
     // wraps in the cell too.
     multiline: true,
+    clamp: true,
     render: (r) => (
       <span
         aria-label={

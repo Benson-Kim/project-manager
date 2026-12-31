@@ -30,6 +30,15 @@ export interface LaneCards {
 
 export const NO_LANES: SwimLanes = { lanes: [], assignment: {}, issued: 0 };
 
+/** Equal for two documents that store the same lanes, however their keys are ordered. */
+export const lanesKey = (state: SwimLanes | null) =>
+  state &&
+  JSON.stringify([
+    state.lanes.map((lane) => [lane.id, lane.name.trim()]),
+    Object.entries(state.assignment).sort(([a], [b]) => a.localeCompare(b)),
+    state.issued,
+  ]);
+
 const keyOf = (item: CanvasItem) => itemKey(item.Kind, item.ItemId);
 
 const byRef = (a: CanvasItem, b: CanvasItem) =>

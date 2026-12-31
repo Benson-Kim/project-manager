@@ -272,6 +272,9 @@ export const governance = {
     documentNumberPreview: "This document will be numbered",
     documentLink: "Document link",
     overallRag: "Overall status",
+    overallFromHealth: "From project health",
+    notRatedChoose:
+      "There is nothing yet to rate this report's status from. Choose the overall status.",
     typeNotOffered: "A project run without PRINCE2 can only issue status packs.",
     tooLarge: "This report is too large. Choose fewer work packages, or shorten its text.",
     statusPackAreas: "Status by area",
@@ -575,6 +578,7 @@ export const governance = {
     Amber: "Amber",
     Green: "Green",
     none: "Not set",
+    notRated: "Not rated yet",
   },
   portfolio: {
     title: "Portfolio health",
@@ -618,7 +622,7 @@ export const governance = {
         "Open risks and issues of active projects with high or critical priority, or high impact.",
       portfolioBurn:
         "Invoiced spending as a share of the budget, over the active projects that have one.",
-      rag: "Red, amber or green, from dates, spending, risks and the latest report. Press it for why.",
+      rag: "From dates, spending, risks and the latest report. Press it to see why.",
       progress:
         "How complete the plan is. Settings > Progress and health says how it is worked out.",
       overdue: "Items past their deadline and below 100%, without milestones and groups of items.",
@@ -660,6 +664,9 @@ export const governance = {
   causes: {
     open: (project: string, rag: string) => `${rag}: show why ${project} has this health`,
     title: (project: string) => `Why ${project} has this health`,
+    openUnrated: (project: string) => `Not rated yet: show why ${project} has no colour`,
+    unratedTitle: (project: string) => `Why ${project} is not rated`,
+    unrated: "A colour needs a task, risk, issue, money figure or final report that you can see.",
     loading: "Reading the causes…",
     slow: "Still reading. The database is slow to answer; this can take up to a minute.",
     clear: "Nothing needs attention",
@@ -668,7 +675,7 @@ export const governance = {
       "dates-clear": "Dates: no item or milestone is overdue.",
       "dates-empty": "Dates: there are no items in the plan yet.",
       "spending-clear": "Spending: no more than 90% of the budget is spent.",
-      "spending-no-budget": "Spending: not checked, there is no budget yet.",
+      "spending-no-budget": "Spending: not checked, no authorised budget is set.",
       "spending-mixed": "Spending: not checked, the budgets are in more than one currency.",
       "budgets-agree": "Budgets: the budget figures agree within 5%.",
       "budgets-too-few": "Budgets: not compared, fewer than two are set.",
@@ -732,6 +739,7 @@ export const governance = {
     onBudget: "Within budget",
     overBudget: "Over budget",
     noBudget: "No budget yet",
+    noAuthorisedBudget: "No authorised budget yet",
     noItems: "No items yet",
     overdueMilestones: (n: number) => (n === 1 ? "1 overdue milestone" : `${n} overdue milestones`),
     highRisksCount: (n: number) => (n === 1 ? "1 high risk" : `${n} high risks`),

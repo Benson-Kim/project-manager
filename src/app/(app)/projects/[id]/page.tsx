@@ -23,6 +23,7 @@ import { AssigneesEditor } from "@/modules/projects/components/assignees-editor"
 import { ProjectForm } from "@/modules/projects/components/project-form";
 import { ProjectTemplatePanel } from "@/modules/projects/components/project-template-panel";
 import { PROJECT_LISTS } from "@/modules/projects/schemas/project-form";
+import { listFieldLabels } from "@/modules/projects/repository/field-labels";
 import { listAssigneeOptions } from "@/modules/projects/repository/assignee-options";
 import { listPermissionTemplates } from "@/modules/projects/repository/permission-templates";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
@@ -54,7 +55,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const projectId = parseProjectId(id);
   if (projectId === null) notFound();
 
-  const [project, assignees, allows, combinedLists, health, today, escalationRules] =
+  const [project, assignees, allows, combinedLists, health, today, escalationRules, fieldNames] =
     await Promise.all([
       orNotFound(getProjectCached(projectId, session.userId)),
       orNotFound(listProjectAssignees(projectId, session.userId)),
@@ -74,6 +75,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         "project.escalationRules",
         null,
       ),
+      withNonOutageFallback(listFieldLabels(session.userId), "project.fieldNames", []),
     ]);
 
   const canEdit = allows("projects:update");
@@ -181,6 +183,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               project={project}
               canEdit={canEdit}
               canDelete={canDelete}
+              fieldNames={fieldNames}
+              canRename={combinedLists.canEdit}
               milestones={
                 milestones ? <ProjectMilestones projectId={projectId} chips={milestones} /> : null
               }

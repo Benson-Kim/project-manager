@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
 import { firstError } from "@/lib/action-error";
+import { followServed } from "@/lib/edit-row-version";
 import { errors as errorsMessages } from "@/lib/messages/common";
 import { setCanvasLanesAction } from "../../actions";
 import type { Placement, Placements } from "../../canvas/board-model";
@@ -13,6 +14,7 @@ import { layoutLanes } from "../../canvas/lane-layout";
 import { NODE_HEIGHT, type Point } from "../../canvas/layout";
 import {
   computeLanes,
+  lanesKey,
   moveCard,
   reconcile,
   renameLane,
@@ -38,8 +40,9 @@ const lanesStep = (before: CanvasUndo | null, lanes: SwimLanes | null): CanvasUn
 
 /**
  * The canvas's swim lanes: null while it is the free layout. Changes show at once and save behind,
- * one after another with the version each save returns; a refused save puts the lanes back unless a
- * later change has already replaced them. Each change leaves one Undo step, with the cards it moved.
+ * one after another with the version each save returns; lanes changed elsewhere refuse the save. A
+ * refused save puts the lanes back unless a later change has already replaced them. Each change
+ * leaves one Undo step, with the cards it moved.
  */
 export function useSwimLanes(
   canvasId: number,
@@ -53,11 +56,13 @@ export function useSwimLanes(
   const { toast } = useToast();
   const [lanes, setLanes] = useState(initial);
   const lanesRef = useRef(initial);
-  const rowVerRef = useRef(rowVer);
+  const [loaded] = useState(() => ({ rowVer, value: lanesKey(initial) }));
+  const heldRef = useRef(loaded);
+  const servedRef = useRef(loaded);
   const chain = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
-    rowVerRef.current = Math.max(rowVerRef.current, rowVer);
-  }, [rowVer]);
+    servedRef.current = { rowVer, value: lanesKey(initial) };
+  }, [rowVer, initial]);
 
   const put = (
     next: SwimLanes | null,
@@ -93,9 +98,10 @@ export function useSwimLanes(
         }
       }
       try {
+        heldRef.current = followServed(heldRef.current, servedRef.current);
         const result = await setCanvasLanesAction({
           canvasId,
-          rowVer: rowVerRef.current,
+          rowVer: heldRef.current.rowVer,
           lanes: next && {
             lanes: [...next.lanes],
             assignment: { ...next.assignment },
@@ -103,7 +109,7 @@ export function useSwimLanes(
           },
         });
         if (result.ok) {
-          rowVerRef.current = Math.max(rowVerRef.current, result.data.rowVer);
+          heldRef.current = { rowVer: result.data.rowVer, value: lanesKey(next) };
           notifySaved();
           return;
         }

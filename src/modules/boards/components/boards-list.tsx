@@ -87,6 +87,7 @@ export function BoardsList({
             key: "Name",
             header: M.name,
             priority: 1,
+            clamp: true,
             render: (r) => (
               <Link className="text-accent" href={boardHref(r.BoardId)}>
                 {r.Name}
@@ -97,6 +98,7 @@ export function BoardsList({
             key: "ProjectName",
             header: M.project,
             priority: 2,
+            clamp: true,
             render: (r) => (
               <ProjectLink projectId={r.ProjectId}>{r.ProjectName ?? M.noProject}</ProjectLink>
             ),

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { uploadUrl } from "@/components/ui/attachments/upload-file";
 import { useToast } from "@/components/ui/toast";
+import { typeRefusal } from "@/lib/attachment-refusal";
 import { extensionOf } from "@/lib/file-names";
 import {
   IMAGE_EXTENSIONS,
@@ -41,6 +42,7 @@ import { richTextExtensions } from "./extensions";
 import { FindBar, type FindRequest } from "./find-bar";
 import { FindReplace } from "./find-replace";
 import { LinkDialog } from "./link-dialog";
+import type { TypedAhead } from "./use-type-ahead";
 
 export type ImageUploadTarget = {
   owner: "note" | "daily-activity";
@@ -209,6 +211,7 @@ export interface EditorSurfaceProps {
   onChange?: (html: string) => void;
   label?: string;
   autoFocus?: boolean;
+  typedAhead?: () => TypedAhead;
   height?: EditorHeight;
   /** Ctrl+F finds and Ctrl+H replaces in the text (a notebook page). */
   findReplace?: boolean;
@@ -262,6 +265,7 @@ export function EditorSurface({
   onChange,
   label,
   autoFocus = false,
+  typedAhead,
   height = "field",
   findReplace = false,
   findSeed,
@@ -309,7 +313,8 @@ export function EditorSurface({
       for (const file of files) {
         const fileName = imageFileName(file);
         if (!fileName) {
-          toastRef.current({ variant: "error", title: attachmentsMessages.errors.imagesOnly });
+          const title = typeRefusal(file, attachmentsMessages.errors.imagesOnly);
+          toastRef.current({ variant: "error", title });
           continue;
         }
         if (file.size === 0) {
@@ -483,6 +488,18 @@ export function EditorSurface({
       give(editor);
     };
   }, [editor, join, take, give, editable, setLinkOpen, bridge]);
+
+  const handOver = useRef(typedAhead);
+  useEffect(() => {
+    const take = handOver.current;
+    if (!editor || !take) return;
+    handOver.current = undefined;
+    const { text, focus } = take();
+    if (focus) editor.view.focus();
+    editor.commands.setTextSelection(editor.state.doc.content.size);
+    // As plain text: what was typed is never read as markup.
+    if (text) editor.view.pasteText(text);
+  }, [editor]);
 
   useEffect(() => {
     if (editor) setMentionPeople(editor, mentionPeople ?? []);

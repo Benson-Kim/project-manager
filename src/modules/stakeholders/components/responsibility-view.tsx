@@ -159,10 +159,15 @@ export function ResponsibilityView({
   const fullscreen = useFullscreen();
   const copyCsv = useCopyResponsibilityCsv();
 
-  function run<T>(task: () => Promise<ActionResult<T>>, after?: (data: T) => void) {
+  function run<T>(
+    task: () => Promise<ActionResult<T>>,
+    after?: (data: T) => void,
+    refused?: (error: { message: string }) => void,
+  ) {
     setNotice(null);
     enqueue({
       send: task,
+      failed: refused,
       done: (data) => {
         after?.(data);
         notifySaved();
@@ -235,14 +240,21 @@ export function ResponsibilityView({
     );
   }
 
-  function renameMatrix(matrix: ResponsibilityMatrixSummary, name: string) {
-    run(() =>
-      renameResponsibilityMatrixAction({
-        projectId,
-        matrixId: matrix.id,
-        name,
-        rowVer: matrix.rowVer,
-      }),
+  function renameMatrix(
+    matrix: ResponsibilityMatrixSummary,
+    name: string,
+    settle: (refusal: string | null) => void,
+  ) {
+    run(
+      () =>
+        renameResponsibilityMatrixAction({
+          projectId,
+          matrixId: matrix.id,
+          name,
+          rowVer: matrix.rowVer,
+        }),
+      () => settle(null),
+      (error) => settle(error.message),
     );
   }
 

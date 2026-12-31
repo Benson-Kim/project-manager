@@ -18,7 +18,9 @@ import {
 } from "@/modules/escalations/components/escalation-alert-list";
 import { SEARCH_MAX_LENGTH } from "@/lib/search-constants";
 import { useTheme } from "../theme/theme-provider";
+import { iconButtonBase, iconButtonClass } from "./icon-button-class";
 import { initialsFrom } from "./initials";
+import { LaserMenuItem } from "./laser-pointer";
 import { SignOutForm } from "./sign-out-form";
 import { MoonIcon, NewWindowIcon, SunIcon } from "./shell-icons";
 
@@ -28,10 +30,6 @@ export interface ShellAlert {
   dueDate: string | null;
   alertDay: string | null;
 }
-
-const iconButtonBase =
-  "relative flex min-h-control min-w-control items-center justify-center rounded-md hover:bg-hover";
-const iconButtonClass = `${iconButtonBase} text-ink-muted`;
 
 function SearchIcon({ className }: { className?: string }) {
   return (
@@ -465,6 +463,7 @@ export function AvatarMenu({ username }: { username: string }) {
         </span>
       }
     >
+      <LaserMenuItem />
       <MenuLink href="/change-password">{authMessages.changePassword}</MenuLink>
       <MenuLink href="/settings">{navMessages.settings}</MenuLink>
       <SignOutForm>

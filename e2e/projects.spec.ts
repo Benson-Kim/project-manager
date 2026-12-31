@@ -718,3 +718,66 @@ test.describe("a health colour on a row only partly on screen", () => {
     expect(await scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
   });
 });
+
+test.describe("names of the built-in project fields", () => {
+  test.describe.configure({ mode: "default" });
+  const P = messages.projects;
+  const N = P.fieldNames;
+
+  const openNames = async (page: Page) => {
+    await page.getByRole("button", { name: N.rename }).press("Enter");
+    const dialog = page.getByRole("dialog", { name: N.rename });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  };
+
+  test.describe("for a project manager", () => {
+    test.afterEach(async ({ page }) => {
+      await page.goto("/projects/new");
+      const dialog = await openNames(page);
+      const renamed = dialog.getByRole("button", { name: N.useOriginal });
+      if ((await renamed.count()) === 0) return;
+      while ((await renamed.count()) > 0) await renamed.first().click();
+      await dialog.getByRole("button", { name: N.save }).click();
+      await expect(dialog).toBeHidden();
+    });
+
+    test("a rename by keyboard shows at once, keeps what was typed and stays after a reload", async ({
+      page,
+    }) => {
+      const name = `E2E field names ${Date.now()}`;
+      const renamed = `Design office ${Date.now()}`;
+      await page.setViewportSize({ width: 375, height: 740 });
+      await page.goto("/projects/new");
+      await page.getByLabel(P.name).fill(name);
+
+      const dialog = await openNames(page);
+      const results = await new AxeBuilder({ page }).analyze();
+      const serious = results.violations.filter((v) =>
+        ["serious", "critical"].includes(v.impact ?? ""),
+      );
+      expect(serious).toEqual([]);
+      await dialog.getByLabel(P.flagDo, { exact: true }).fill(renamed);
+      await dialog.getByLabel(P.flagDo, { exact: true }).press("Enter");
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole("button", { name: N.rename })).toBeFocused();
+
+      await expect(page.getByLabel(P.name)).toHaveValue(name);
+      await page.getByRole("switch", { name: renamed }).check();
+      await page.getByTestId("project-save").click();
+      await page.waitForURL(/\/projects\/\d+/);
+      await page.reload();
+      await expect(page.getByRole("switch", { name: renamed })).toBeChecked();
+    });
+  });
+
+  test.describe("for someone who may only read", () => {
+    test.use({ storageState: "e2e/.auth/viewer.json" });
+
+    test("there is no rename button", async ({ page }) => {
+      await page.goto("/projects/2");
+      await expect(page.getByTestId("project-form")).toBeVisible();
+      await expect(page.getByRole("button", { name: N.rename })).toHaveCount(0);
+    });
+  });
+});

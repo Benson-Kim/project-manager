@@ -97,6 +97,7 @@ export const projectColumns: DataViewColumn<Row>[] = [
     placeholder: P.name,
     maxLength: 255,
     editable: () => false,
+    clamp: true,
     render: (r) => (
       <span className="inline-flex flex-wrap items-center gap-1.5">
         <ProjectLink projectId={r.ProjectId} className="font-medium text-accent">

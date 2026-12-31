@@ -21,6 +21,7 @@ const linkTables = [
   "DailyActivityFile",
   "NoteFile",
   "FinancialDocumentFile",
+  "WhiteboardFile",
   ...[
     ...read("db/migrations/137_pmo_universal_attachments.sql").matchAll(
       /CREATE TABLE app\.(\w+File) \(/g,
@@ -42,13 +43,21 @@ const ownerAlias = (sql: string, owner: string) => {
 
 describe("recycle bin file attachments", () => {
   it("finds every file link table", () => {
-    expect(linkTables).toHaveLength(11);
+    expect(linkTables).toHaveLength(12);
     expect(scopedOwners.sort()).toEqual(["KeyDeliverable", "Meeting", "Note", "RiskIssue"]);
   });
 
   it.each(linkTables)("the list and the restore both know files linked through app.%s", (table) => {
     expect(listFiles).toContain(`LEFT JOIN app.${table} AS `);
     expect(restoreFiles).toContain(`LEFT JOIN app.${table} AS `);
+  });
+
+  it("a whiteboard's picture is not offered on its own: it comes back with the whiteboard", () => {
+    expect(listFiles).toContain("AND wbf.FileAttachmentId IS NULL");
+    expect(restoreFiles).toContain("WHEN wbf.FileAttachmentId IS NOT NULL THEN 0");
+    const board = between(restore, "-- 34. app.Whiteboard", "-- 35.");
+    expect(board).toContain("EXEC dbo.usp_Whiteboard_SyncFiles");
+    expect(board).toContain("@QuotaBytes = @QuotaBytes");
   });
 
   it("the list hides a file of an Internal record from an external member", () => {

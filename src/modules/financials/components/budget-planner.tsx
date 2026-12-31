@@ -243,7 +243,7 @@ export function BudgetPlanner({
     });
     if (!result.ok) {
       feedback.failed(result.error, column.header);
-      return false;
+      return result.error.code === "CONFLICT" ? "conflict" : false;
     }
     keepLine({ ...next, rowVer: result.data.rowVer });
     feedback.saved(column.header);

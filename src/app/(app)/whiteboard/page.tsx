@@ -17,8 +17,8 @@ export const metadata: Metadata = { title: `${M.title} — ${messages.app.name}`
 
 /**
  * The whiteboards that belong to no project (top-level nav, /whiteboard): the shared space every
- * user may read and edit, where deleting needs Manager (ADR-0021, migration 109). It is a space of
- * its own, so a project's boards are not listed here and ?board=<id> only opens a board from here.
+ * user may read and edit, where deleting needs Manager or being the board's maker. It is
+ * a space of its own, so a project's boards are not listed here and ?board=<id> only opens a board from here.
  */
 export default async function SharedWhiteboardPage({
   searchParams,
@@ -39,7 +39,7 @@ export default async function SharedWhiteboardPage({
   const can = {
     create: allows("whiteboard:create"),
     update: allows("whiteboard:update"),
-    delete: allows("whiteboard:delete"),
+    delete: allows("whiteboard:delete") || (!!row?.MakerMayDelete && allows("whiteboard:update")),
   };
 
   return (

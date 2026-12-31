@@ -7,6 +7,7 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { LabelListEditor } from "@/components/ui/form/label-list-editor";
 import { actions, lookupLists } from "@/lib/messages/common";
 import { financials } from "@/lib/messages/financials";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import { updateFinancialAction } from "../actions";
 import type { SheetDto } from "../schemas/financial";
 import { breakdownValues } from "./settings-panel";
@@ -55,13 +56,14 @@ function Editor({
 }) {
   const f = sheet.financial;
   const [labels, setLabels] = useState<string[]>(f[list]);
+  const rowVer = useEditRowVer(f.rowVer, f[list]);
   const action = useFinancialAction();
   const save = () =>
     action.run(
       () =>
         updateFinancialAction({
           financialId: f.id,
-          rowVer: f.rowVer,
+          rowVer,
           ...breakdownValues(f),
           [list]: labels,
         }),

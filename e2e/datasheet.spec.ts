@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
 import { escapeRegExp, waitForHydrated } from "./support/datasheet";
 import { expectFocusOnInvalid } from "./support/form";
@@ -397,4 +397,189 @@ test("table layout: a column moved in the dialog is still moved after a reload (
 
   await page.goto("/todo?view=list");
   await restoreDefaultLayout(page, before);
+});
+
+test.describe("line limit in list rows", () => {
+  const longText = (marker: string) =>
+    [marker, ...Array.from({ length: 9 }, (_, i) => `line ${i + 2}`)].join("\n");
+
+  const deliverable = (page: Page, marker: string) =>
+    page.getByRole("textbox", {
+      name: new RegExp(`^${escapeRegExp(messages.datasheet.cellLabel(KD.deliverable, marker))}`),
+    });
+
+  const listOf = (marker: string) =>
+    `/projects/2/deliverables?view=list&q=${encodeURIComponent(marker)}`;
+
+  /** The lines of text a box shows, padding and borders left out. */
+  const linesShown = (box: Locator) =>
+    box.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const edges =
+        parseFloat(style.paddingTop) +
+        parseFloat(style.paddingBottom) +
+        parseFloat(style.borderBottomWidth);
+      return (el.getBoundingClientRect().height - edges) / parseFloat(style.lineHeight);
+    });
+
+  const hidesText = (box: Locator) => box.evaluate((el) => el.scrollHeight - el.clientHeight > 1);
+
+  test("long text is cut at four lines with a mark, opens while edited and prints whole", async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    const long = `E2E long ${stamp}`;
+    const short = `E2E short ${stamp}`;
+    await addDeliverable(page, longText(long));
+    await addDeliverable(page, short);
+    await page.goto(listOf(String(stamp)));
+
+    const tall = deliverable(page, long);
+    const cut = page.getByRole("row").filter({ has: tall });
+    await expect(cut.getByTestId("cell-clipped")).toBeVisible();
+    expect(await linesShown(tall)).toBeLessThanOrEqual(4.1);
+    await expect(
+      page
+        .getByRole("row")
+        .filter({ has: deliverable(page, short) })
+        .getByTestId("cell-clipped"),
+    ).toHaveCount(0);
+
+    await waitForHydrated(tall);
+    await tall.click();
+    await expect(cut.getByTestId("cell-clipped")).toHaveCount(0);
+    expect(await hidesText(tall)).toBe(false);
+
+    const rows = page.locator("tbody tr[data-cl-entity-id]");
+    const below = rows
+      .filter({ has: tall })
+      .locator("xpath=following-sibling::tr[@data-cl-entity-id][1]")
+      .getByRole("textbox")
+      .first();
+    const target = (await below.count()) ? below : deliverable(page, short);
+    await target.click();
+    await expect(target).toBeFocused();
+    await expect(cut.getByTestId("cell-clipped")).toBeVisible();
+    expect(await tall.evaluate((el) => el.scrollTop)).toBe(0);
+
+    await page.emulateMedia({ media: "print" });
+    await expect(
+      page.getByTestId("data-view-table").getByText("line 10").filter({ visible: true }),
+    ).toHaveCount(1);
+    await expect(cut.getByTestId("cell-clipped")).toBeHidden();
+  });
+
+  test("a dragged row height shows more lines", async ({ page }) => {
+    const marker = `E2E dragged ${Date.now()}`;
+    await addDeliverable(page, longText(marker));
+    await page.goto(listOf(marker));
+    const box = deliverable(page, marker);
+    await waitForHydrated(box);
+    const handle = page
+      .getByTestId("data-view-table")
+      .locator(`[aria-label="${messages.datasheet.resizeRows}"]`)
+      .first();
+    const from = (await handle.boundingBox())!;
+    const saved = layoutSaved(page);
+    await page.mouse.move(from.x + 5, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 5, from.y + 220);
+    await page.mouse.up();
+    await saved;
+    await expect.poll(() => linesShown(box)).toBeGreaterThan(5);
+
+    await (await tool(page, "table-layout")).click();
+    const dialog = layoutDialog(page);
+    const reset = layoutSaved(page);
+    await dialog.getByRole("button", { name: messages.datasheet.resetLayout }).click();
+    await reset;
+  });
+
+  test("a viewer opens the rest of a cut cell by keyboard and by tap", async ({
+    page,
+    browser,
+  }) => {
+    const marker = `E2E viewer lines ${Date.now()}`;
+    await addDeliverable(page, longText(marker));
+
+    const context = await browser.newContext({
+      storageState: "e2e/.auth/viewer.json",
+      hasTouch: true,
+    });
+    const viewer = await context.newPage();
+    await viewer.goto(listOf(marker));
+    const box = viewer.getByTestId("cell-clamp").filter({ hasText: marker });
+    expect(await linesShown(box)).toBeLessThanOrEqual(4.1);
+    const open = viewer.getByRole("button", {
+      name: new RegExp(`^${escapeRegExp(messages.datasheet.showAll(KD.deliverable, marker))}`),
+    });
+    const full = viewer.getByTestId("cell-full-text");
+
+    await open.focus();
+    await viewer.keyboard.press("Enter");
+    await expect(full).toContainText("line 10");
+    await viewer.keyboard.press("Escape");
+    await expect(full).toBeHidden();
+    await expect(open).toBeFocused();
+
+    await open.tap();
+    await expect(full).toContainText("line 10");
+    await viewer.getByRole("heading", { level: 1 }).tap();
+    await expect(full).toBeHidden();
+
+    await viewer.emulateMedia({ media: "print" });
+    expect(await hidesText(box)).toBe(false);
+    await context.close();
+  });
+
+  test("a long unbroken word stays within four lines on a phone, in dark", async ({ page }) => {
+    const marker = `E2E word ${Date.now()}`;
+    await addDeliverable(page, `${marker} ${"unbroken".repeat(60)}`);
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(listOf(marker));
+    const box = deliverable(page, marker);
+    await expect(
+      page.getByRole("row").filter({ has: box }).getByTestId("cell-clipped"),
+    ).toBeVisible();
+    expect(await linesShown(box)).toBeLessThanOrEqual(4.1);
+    const results = await new AxeBuilder({ page }).include("[data-print-table]").analyze();
+    expect(
+      results.violations.filter((v) => v.impact === "serious" || v.impact === "critical"),
+    ).toEqual([]);
+  });
+});
+
+test("text left while the cell's save is in flight is saved too", async ({ page }) => {
+  const requirement = `E2E in flight ${Date.now()}`;
+  await addDeliverable(page, requirement);
+  await page.goto(`/projects/2/deliverables?view=list&q=${encodeURIComponent(requirement)}`);
+  const text = page.getByRole("textbox", { name: cell(KD.deliverable, requirement) });
+  await waitForHydrated(text);
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/deliverables**", async (route) => {
+    if (route.request().headers()["next-action"]) await held;
+    await route.continue();
+  });
+  let saved = 0;
+  page.on("response", (response) => {
+    if (response.request().headers()["next-action"] && response.url().includes("/deliverables")) {
+      saved += 1;
+    }
+  });
+  await text.fill(`${requirement} one`);
+  await text.press("Enter");
+  await text.fill(`${requirement} two`);
+  await text.blur();
+  release();
+  await expect.poll(() => saved).toBe(2);
+
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByTestId("data-view-table").locator("tbody textarea").first()).toHaveValue(
+      `${requirement} two`,
+    );
+  }).toPass();
 });

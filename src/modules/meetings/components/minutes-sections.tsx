@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/form/inputs";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { actions as actionsMessages } from "@/lib/messages/common";
 import { meetings as meetingsMessages } from "@/lib/messages/meetings";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import { saveMinutesSectionAction } from "../actions";
 import { MINUTES_SECTION_TITLE_MAX, type MinutesSectionKey } from "../minutes-sections";
 import type { WorkspaceSection } from "../schemas/meeting";
@@ -34,6 +35,11 @@ function SectionForm({
   onDone: () => void;
 }) {
   const { meetingId, answer } = useMinutes();
+  const [startedId] = useState(row?.MeetingMinutesSectionId ?? "");
+  const rowVer = useEditRowVer(row?.RowVer ?? "", {
+    title: row?.Title,
+    body: withBody ? row?.Body : undefined,
+  });
   return (
     <MinutesForm
       part={`section-${row?.MeetingMinutesSectionId ?? sectionKey ?? "new"}`}
@@ -57,13 +63,9 @@ function SectionForm({
       {(errors) => (
         <>
           <input type="hidden" name="meetingId" value={meetingId} />
-          <input
-            type="hidden"
-            name="meetingMinutesSectionId"
-            value={row?.MeetingMinutesSectionId ?? ""}
-          />
+          <input type="hidden" name="meetingMinutesSectionId" value={startedId} />
           <input type="hidden" name="sectionKey" value={sectionKey ?? ""} />
-          <input type="hidden" name="rowVer" value={row?.RowVer ?? ""} />
+          <input type="hidden" name="rowVer" value={rowVer} />
           <Field label={M.sectionTitle} name="title" errors={errors.title}>
             <Input
               name="title"

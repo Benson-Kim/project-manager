@@ -9,7 +9,14 @@ import { ProjectHealthBanner } from "../project-health-banner";
 import type { ProjectHealthSummary } from "../../schemas/portfolio";
 
 const B = governance.banner;
-const lines = [B.overBudget, B.highBurn(90), B.budgetDrift, B.onBudget, B.noBudget];
+const lines = [
+  B.overBudget,
+  B.highBurn(90),
+  B.budgetDrift,
+  B.onBudget,
+  B.noBudget,
+  B.noAuthorisedBudget,
+];
 
 function standing(fields: Partial<ProjectHealthSummary>) {
   const summary = {
@@ -45,6 +52,9 @@ describe("the overview's budget lines", () => {
     [{ BurnPct: null, HasBudgetDrift: true }, [B.budgetDrift]],
     [{ BurnPct: null }, []],
     [{ AuthorisedBudget: null, BurnPct: null }, [B.noBudget]],
+    [{ AuthorisedBudget: null, BurnPct: null, CurrencyCode: null }, [B.noBudget]],
+    [{ AuthorisedBudget: null, BurnPct: null, CurrencyCode: "" }, [B.noAuthorisedBudget]],
+    [{ AuthorisedBudget: 0, BurnPct: null, CurrencyCode: "KES" }, [B.noAuthorisedBudget]],
     [{ AuthorisedBudget: null, BurnPct: null, MixedCurrency: true }, []],
   ])("for %j lists %j", (fields, expected) => {
     expect(standing(fields)).toEqual(expected);

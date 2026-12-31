@@ -1,3 +1,4 @@
+import { editRowVer } from "@/lib/edit-row-version";
 import { describe, expect, it } from "vitest";
 import type {
   CarriedOverAction,
@@ -17,7 +18,6 @@ import {
   agendaSiblings,
   buildMinutes,
   carriedOverActions,
-  editRowVer,
   followUpSiblings,
   isOverdue,
   itemName,

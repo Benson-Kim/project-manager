@@ -147,6 +147,7 @@ export function ScoringRules() {
             }))}
           />
           <p>{L.health.hidden}</p>
+          <p className="mt-1">{L.health.unrated}</p>
           <p className="mt-1">{L.health.pack}</p>
         </Card>
       </div>

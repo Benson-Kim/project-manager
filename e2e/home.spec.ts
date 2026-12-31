@@ -128,6 +128,14 @@ test("a green project says what was checked, and Escape returns to its colour", 
   await page.getByLabel(messages.projects.name).fill(title);
   await page.getByTestId("project-save").click();
   await page.waitForURL(/\/projects\/\d+/);
+  const id = /\/projects\/(\d+)/.exec(page.url())![1]!;
+  // A risk with no priority gives the project something to measure and leaves it green.
+  await page.goto(`/projects/${id}/risks-issues?id=new`);
+  const form = page.getByTestId("risk-issue-form");
+  await form.getByRole("textbox", { name: messages.risksIssues.description }).fill(title);
+  await page.getByTestId("risk-issue-save").click();
+  await expect(form).toHaveCount(0);
+  await page.goto(`/projects/${id}`);
 
   const colour = page.getByTestId("project-health-banner").getByTestId("health-causes-open");
   await colour.focus();
@@ -138,6 +146,21 @@ test("a green project says what was checked, and Escape returns to its colour", 
   await page.keyboard.press("Escape");
   await expect(clear).toHaveCount(0);
   await expect(colour).toBeFocused();
+});
+
+test("a project with nothing to measure says it is not rated and why", async ({ page }) => {
+  await page.goto("/projects/new");
+  await page.getByLabel(messages.projects.name).fill(`E2E unrated ${Date.now()}`);
+  await page.getByTestId("project-save").click();
+  await page.waitForURL(/\/projects\/\d+/);
+
+  const colour = page.getByTestId("project-health-banner").getByTestId("health-causes-open");
+  await expect(colour).toContainText(messages.governance.rag.notRated);
+  await colour.click();
+  await expect(page.getByTestId("health-unrated")).toContainText(
+    messages.governance.causes.unrated,
+    { timeout: 15_000 },
+  );
 });
 
 test("the project panel steps, hides and opens over the dashboard", async ({ page }) => {

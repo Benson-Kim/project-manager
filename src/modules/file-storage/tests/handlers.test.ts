@@ -687,7 +687,6 @@ describe("POST /api/files (ADR-0026 §3)", () => {
     });
 
     it.each([
-      ["raw SVG", "vector.svg", SVG],
       ["SVG renamed .png", "vector.png", SVG],
       ["BOM SVG renamed .png", "bom.png", Buffer.from("\ufeff<svg></svg>")],
       ["whitespace SVG renamed .gif", "ws.gif", Buffer.from("  \n\t<svg></svg>")],
@@ -700,17 +699,23 @@ describe("POST /api/files (ADR-0026 §3)", () => {
       ["ZIP renamed .webp", "archive.webp", Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00])],
       ["WAV RIFF renamed .webp", "audio.webp", WAV],
       ["truncated RIFF renamed .webp", "short.webp", Buffer.from("RIFF1234WE")],
-    ])(
-      "refuses %s on note (415) with image-only message and keeps nothing",
-      async (_l, name, body) => {
-        const res = await post(noteUpload(body, name, { "content-type": "image/png" }), deps);
-        expect(res.status).toBe(415);
-        expect((await res.json()).error.message).toBe(messages.attachments.errors.imagesOnly);
-        expect(deps.addFile).not.toHaveBeenCalled();
-        expect(await readdir(root)).toEqual([TEMP_DIR]);
-        expect(await tempFiles()).toEqual([]);
-      },
-    );
+    ])("refuses %s on note (415) and keeps nothing", async (_l, name, body) => {
+      const { imagesOnly, notAPicture } = messages.attachments.errors;
+      const expected = /\.(png|jpe?g|gif|webp)$/.test(name) ? notAPicture : imagesOnly;
+      const res = await post(noteUpload(body, name, { "content-type": "image/png" }), deps);
+      expect(res.status).toBe(415);
+      expect((await res.json()).error.message).toBe(expected);
+      expect(deps.addFile).not.toHaveBeenCalled();
+      expect(await readdir(root)).toEqual([TEMP_DIR]);
+      expect(await tempFiles()).toEqual([]);
+    });
+
+    it("refuses raw SVG on note (415), naming SVG", async () => {
+      const res = await post(noteUpload(SVG, "vector.svg"), deps);
+      expect(res.status).toBe(415);
+      expect((await res.json()).error.message).toBe(messages.attachments.errors.svgNotAllowed);
+      expect(deps.addFile).not.toHaveBeenCalled();
+    });
 
     it("refuses a sniffed non-image MIME type even when extension is .png", async () => {
       const res = await post(noteUpload(PNG, "tricky.png"), {

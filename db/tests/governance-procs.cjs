@@ -21,10 +21,10 @@ const CONTRIB = 4;
 const VIEWER = 5;
 
 const created = [];
-async function project(name) {
+async function project(name, extra = {}) {
   const row = await one("usp_Project_Create", {
     ProjectName: name, A1: 0, DA: 0, DAS: 0, DO: 0,
-    PurchaseEquipment: 0, SimilarProject: 0, ActorUserId: PM,
+    PurchaseEquipment: 0, SimilarProject: 0, ActorUserId: PM, ...extra,
   });
   created.push(row.ProjectId);
   return row.ProjectId;
@@ -288,6 +288,7 @@ run(async () => {
   money = await health(P4, PM);
   ok(money.MixedCurrency === true && money.CurrencyCode === null && money.AuthorisedBudget === null && money.BurnPct === null,
     "two currencies: no added budget and no burn");
+  ok(money.ComputedHealthRag === "Green", "budgets in two currencies are still something to measure");
 
   // ---- what is behind the colour agrees with the colour ---------------------------------------
   const causes = async (projectId, actor) =>
@@ -298,8 +299,8 @@ run(async () => {
     { role: "Team member", personName: "v", userId: VIEWER, accessLevel: "Viewer" },
     { role: "Stakeholder", personName: "c", userId: CONTRIB, accessLevel: "Contributor", isExternal: true },
   ]);
-  ok((await health(P6, PM)).ComputedHealthRag === "Green" && (await causes(P6, PM)).length === 0,
-    "a green project has no causes");
+  ok((await health(P6, PM)).ComputedHealthRag === null && (await causes(P6, PM)).length === 0,
+    "a project with nothing to measure is not rated and has no causes");
   const openRisk = await risk(P6, `${stamp} open`);
   await risk(P6, `${stamp} inside`, { VisibilityScope: "Internal" });
   await risk(P6, `${stamp} closed`, { Status: "Closed" });
@@ -397,6 +398,157 @@ run(async () => {
     return JSON.stringify([figures, await causes(projectId, CONTRIB)]);
   };
   ok((await seen(Veiled)) === (await seen(Bare)), "an external member is answered as for a project with none");
+  ok((await health(Bare, CONTRIB)).ComputedHealthRag === null, "and that answer is not rated");
+  ok((await health(Veiled, PM, 1)).ComputedHealthRag === null,
+    "a shared report of a project with only Internal data has no colour to take");
+
+  // ---- Green only where there is something to measure -----------------------------------------
+  const measured = async (name, arrange, extra) => {
+    const projectId = await project(`${stamp}-${name}`, extra);
+    await arrange(projectId);
+    return [projectId, (await health(projectId, PM)).ComputedHealthRag];
+  };
+  const deliverable = (ProjectId, extra = {}) =>
+    one("usp_KeyDeliverable_Create", { ProjectId, KeyRequirement: "Work", ActorUserId: PM, ...extra });
+  const financial = async (ProjectId, budget = "0", currency = "CAD", extra = {}) => {
+    const made = await one("usp_Financial_Create", { ProjectId, Title: currency, FirstFiscalYear: 2026, ActorUserId: PM });
+    return one("usp_Financial_Update", {
+      FinancialId: made.FinancialId, Title: made.Title, Budget: budget, FirstFiscalYear: 2026, HorizonYears: 5,
+      FiscalYearStartMonth: 4, EscalationRate: "0", FlagThresholdRate: "0.1", CurrencyCode: currency,
+      RowVer: made.RowVer, ActorUserId: PM, ...extra,
+    });
+  };
+  const costLine = (fin, amounts = []) =>
+    one("usp_FinancialLine_Create", {
+      FinancialId: fin.FinancialId, Section: "other", Description: "Works",
+      AmountsJson: JSON.stringify(amounts), ActorUserId: PM,
+    });
+  const planned = [{ fiscalYear: 2026, amount: "10.00" }];
+  const spend = (on, extra = {}) =>
+    one("usp_FinancialTransaction_Create", {
+      FinancialLineId: on.FinancialLineId, TransactionDate: "2026-12-01", Amount: "10.00", ActorUserId: PM,
+      ...extra,
+    });
+  const feeOnly = (p) => financial(p, "0", "CAD", { RecurrentFees: "250.00" });
+  const order = async (p) => spend(await costLine(await financial(p)), { TransactionKind: "committed" });
+  const forecast = async (p) => spend(await costLine(await financial(p)), { IsForecast: 1 });
+  const removeTransaction = ({ FinancialTransactionId, RowVer }) =>
+    exec("usp_FinancialTransaction_Delete", { FinancialTransactionId, RowVer, ActorUserId: PM });
+  const charter = async (ProjectId) => {
+    const { RowVer } = await one("usp_Project_GetById", { ProjectId, ActorUserId: PM });
+    await exec("usp_Project_SetCharterEstimate", { ProjectId, FinancingCost: "500.00", RowVer, ActorUserId: PM });
+  };
+  const cases = [
+    ["completed", "Green", (p) => deliverable(p, { Status: "Completed" })],
+    ["cancelled", null, (p) => deliverable(p, { Status: "Cancelled" })],
+    ["closed-risk", "Green", (p) => risk(p, `${stamp} done`, { Status: "Closed" })],
+    ["low-risk", "Green", (p) => risk(p, `${stamp} small`, { Priority: "Low" })],
+    ["deleted", null, async (p) => {
+      const item = await deliverable(p);
+      await exec("usp_KeyDeliverable_Delete", { KeyDeliverableId: item.KeyDeliverableId, RowVer: item.RowVer, ActorUserId: PM });
+      const gone = await risk(p, `${stamp} gone`);
+      await exec("usp_RiskIssue_Delete", { RiskIssueId: gone.RiskIssueId, RowVer: gone.RowVer, ActorUserId: PM });
+    }],
+    ["zero-budget", null, async (p) => costLine(await financial(p))],
+    ["zero-planned", "Green", async (p) => costLine(await financial(p), planned)],
+    ["zero-spent", "Green", async (p) => spend(await costLine(await financial(p)))],
+    ["budget", "Green", (p) => financial(p, "1000.00")],
+    ["mixed-empty", null, async (p) => {
+      await financial(p);
+      await financial(p, "0", "USD");
+    }],
+    ["mixed-planned", "Green", async (p) => {
+      await costLine(await financial(p), planned);
+      await financial(p, "0", "USD");
+    }],
+    ["mixed-spent", "Green", async (p) => {
+      await spend(await costLine(await financial(p)));
+      await financial(p, "0", "USD");
+    }],
+    ["charter", "Green", charter],
+    ["recurring-cost", "Green", () => {}, { RecurrentCost: 75 }],
+    ["recurring-fee", "Green", feeOnly],
+    ["purchase-order", "Green", order],
+    ["forecast", "Green", forecast],
+    ["deleted-fee", null, async (p) => {
+      const { FinancialId, RowVer } = await feeOnly(p);
+      await exec("usp_Financial_Delete", { FinancialId, RowVer, ActorUserId: PM });
+    }],
+    ["deleted-order", null, async (p) => removeTransaction(await order(p))],
+    ["deleted-forecast", null, async (p) => removeTransaction(await forecast(p))],
+    ["deleted-line", null, async (p) => {
+      const line = await costLine(await financial(p), planned);
+      await exec("usp_FinancialLine_Delete", {
+        FinancialLineId: line.FinancialLineId, RowVer: line.RowVer, ActorUserId: PM,
+      });
+    }],
+    ["draft-only", null, (p) => draft(p, PM)],
+    ["actions-only", null, async (p) => {
+      const meeting = await one("usp_Meeting_Create", { ProjectId: p, Subject: "Weekly", ActorUserId: PM });
+      await one("usp_MeetingActionItem_Create", { MeetingId: meeting.MeetingId, Action: "send it", ActorUserId: PM });
+    }],
+  ];
+  const rated = {};
+  for (const [name, colour, arrange, extra] of cases) {
+    const [projectId, got] = await measured(name, arrange, extra);
+    rated[name] = projectId;
+    ok(got === colour, `${name}: expected ${colour}, got ${got}`);
+  }
+
+  // What a reader may not see is no measure for them.
+  const [Closed] = await measured("closed-off", async (p) => {
+    await members(p, [
+      { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+      { role: "Team member", personName: "v", userId: VIEWER, accessLevel: "Viewer" },
+    ]);
+    await deliverable(p);
+    await risk(p, `${stamp} unseen`, { Priority: "Low" });
+    await charter(p);
+    await spend(await costLine(await financial(p, "500.00"), planned));
+    await finalize(await draft(p, PM), PM);
+    await exec("usp_ProjectPermission_Set", {
+      ProjectId: p, UserId: VIEWER,
+      OverridesJson: JSON.stringify(["key-deliverables", "risks-issues", "financials", "governance"]
+        .map((module) => ({ module, verb: "read", allowed: false }))),
+      ActorUserId: PM,
+    });
+  });
+  ok((await health(Closed, PM)).ComputedHealthRag === "Green"
+    && (await health(Closed, VIEWER)).ComputedHealthRag === null,
+    "a reader denied every module is told the project is not rated");
+
+  const colourWithout = async (module, name, arrange, extra) => {
+    const [projectId] = await measured(`${name}-without-${module}`, async (p) => {
+      await members(p, [
+        { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+        { role: "Team member", personName: "v", userId: VIEWER, accessLevel: "Viewer" },
+      ]);
+      await arrange(p);
+      await exec("usp_ProjectPermission_Set", {
+        ProjectId: p, UserId: VIEWER,
+        OverridesJson: JSON.stringify([{ module, verb: "read", allowed: false }]),
+        ActorUserId: PM,
+      });
+    }, extra);
+    return (await health(projectId, VIEWER)).ComputedHealthRag;
+  };
+  ok((await colourWithout("financials", "cost", () => {}, { RecurrentCost: 75 })) === null,
+    "a recurring cost is no measure without the financials");
+  ok((await colourWithout("financials", "fee", feeOnly)) === null,
+    "a recurring fee is no measure without the financials");
+  ok((await colourWithout("financials", "order", order)) === null,
+    "a purchase order is no measure without the financials");
+  ok((await colourWithout("financial-tax-invoices", "order", order)) === null,
+    "a purchase order is no measure without the invoices");
+  ok((await colourWithout("financial-tax-invoices", "forecast", forecast)) === null,
+    "a forecast is no measure without the invoices");
+  ok((await colourWithout("financial-tax-invoices", "fee", feeOnly)) === "Green",
+    "a recurring fee stays a measure without the invoices");
+
+  const [summary] = await exec("usp_Project_PortfolioSummary", { ActorUserId: PM, Today: "2026-12-10" });
+  const place = (projectId) => summary.findIndex((row) => row.ProjectId === projectId);
+  ok(place(rated["zero-spent"]) >= 0 && place(rated["zero-spent"]) < place(rated.cancelled),
+    "the portfolio lists a project that is not rated after a green one");
 
   // ---- the health's progress is the plan's own, as each reader sees the plan --------------------
   const P7 = await project(`${stamp}-p7`);

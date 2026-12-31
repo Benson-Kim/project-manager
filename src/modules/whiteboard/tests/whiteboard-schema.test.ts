@@ -9,6 +9,8 @@ import {
   saveWhiteboardInput,
 } from "../schemas/whiteboard";
 
+const BOARD = 7;
+
 const scene = (elements: Record<string, unknown>[]) => ({
   version: BOARD_SCENE_VERSION,
   elements,
@@ -31,9 +33,22 @@ describe("readBoardScene", () => {
 });
 
 describe("boardSceneSchema", () => {
-  it.each(["image", "embeddable", "iframe"])("refuses %s elements", (type) => {
+  it.each(["embeddable", "iframe"])("refuses %s elements", (type) => {
     expect(boardSceneSchema.safeParse(scene([{ id: "x", type }])).success).toBe(false);
   });
+
+  it("takes a picture that names its stored file", () => {
+    const picture = { id: "x", type: "image", fileId: "wb-7-12" };
+    expect(boardSceneSchema.safeParse(scene([picture])).success).toBe(true);
+  });
+
+  it.each([undefined, null, "", "abc", "wb-7", "wb-0-1", "wb-7-12x", "https://x.test/a.png", 5])(
+    "refuses a picture whose file is %j",
+    (fileId) => {
+      const picture = { id: "x", type: "image", fileId };
+      expect(boardSceneSchema.safeParse(scene([picture])).success).toBe(false);
+    },
+  );
 
   it("refuses a board over the size limit", () => {
     const big = { ...rect, text: "x".repeat(BOARD_JSON_MAX_LENGTH) };
@@ -62,16 +77,19 @@ describe("boardSceneSchema", () => {
 });
 
 describe("toBoardScene", () => {
-  it("leaves out pasted pictures and web embeds so the board still saves", () => {
+  it("leaves out web embeds and pictures this board does not hold yet, so it still saves", () => {
     const board = toBoardScene(
+      BOARD,
       [
         { id: "a", version: 1, type: "rectangle" },
-        { id: "b", version: 1, type: "image" },
+        { id: "b", version: 1, type: "image", fileId: null },
+        { id: "d", version: 1, type: "image", fileId: "wb-8-1" },
+        { id: "e", version: 1, type: "image", fileId: "wb-7-1" },
         { id: "c", version: 1, type: "embeddable" },
       ],
       { viewBackgroundColor: "#ffffff", gridSize: 20, gridModeEnabled: false },
     );
-    expect(board.elements.map((element) => element.id)).toEqual(["a"]);
+    expect(board.elements.map((element) => element.id)).toEqual(["a", "e"]);
     expect(boardSceneSchema.safeParse(board).success).toBe(true);
   });
 });
@@ -88,6 +106,17 @@ describe("whiteboard inputs", () => {
     const input = { whiteboardId: 1, board: scene([rect]), rowVer: 1 };
     expect(saveWhiteboardInput.safeParse(input).success).toBe(true);
     expect(saveWhiteboardInput.safeParse({ ...input, projectId: 2 }).success).toBe(false);
+  });
+
+  it("refuses a save whose picture belongs to another whiteboard", () => {
+    const save = (fileId: string) =>
+      saveWhiteboardInput.safeParse({
+        whiteboardId: 1,
+        board: scene([{ id: "x", type: "image", fileId }]),
+        rowVer: 1,
+      }).success;
+    expect(save("wb-1-5")).toBe(true);
+    expect(save("wb-2-5")).toBe(false);
   });
 
   it("refuses ids that are not positive whole numbers", () => {

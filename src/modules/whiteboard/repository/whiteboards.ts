@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { execProc } from "@/lib/db";
+import { uploadsQuotaBytes } from "@/lib/env";
 import {
   savedWhiteboardSchema,
   whiteboardRowSchema,
@@ -72,6 +73,7 @@ export async function saveWhiteboard(
     WhiteboardId: input.whiteboardId,
     BoardJson: JSON.stringify(input.board),
     RowVer: input.rowVer,
+    QuotaBytes: uploadsQuotaBytes(),
     ActorUserId: actorUserId,
   });
   return savedWhiteboardSchema.parse(rows[0]);

@@ -19,6 +19,8 @@ export interface DataViewColumn<Row> {
   /** 1 = always visible; 2 = >= sm; 3 = >= lg (column-priority hiding). */
   priority: 1 | 2 | 3;
   render: (row: Row) => React.ReactNode;
+  /** Cuts a read-only cell at the line limit when it renders more than a plain string. */
+  clamp?: boolean;
   /** Datasheet editing for this column (list view, ADR-0023); read-only when omitted. */
   edit?: CellEditor<Row>;
   /**

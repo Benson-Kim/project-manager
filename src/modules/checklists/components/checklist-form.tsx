@@ -13,6 +13,7 @@ import { firstError } from "@/lib/action-error";
 import { createChecklistAction, renameChecklistAction } from "../actions";
 import { CHECKLIST_NAME_MAX, type Checklist } from "../schemas/checklist";
 import { notifySaved } from "@/lib/cross-window";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 
 const M = checklists;
 
@@ -30,6 +31,7 @@ export function ChecklistForm({
   const router = useRouter();
   const [name, setName] = useState(rename?.Name ?? "");
   const [error, setError] = useState<string | null>(null);
+  const rowVer = useEditRowVer(rename?.RowVer ?? 0, rename?.Name);
   const [pending, startTransition] = useSingleSave(() => setError(errors.notReached));
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -39,7 +41,7 @@ export function ChecklistForm({
         const result = await renameChecklistAction({
           checklistId: rename.ChecklistId,
           name,
-          rowVer: rename.RowVer,
+          rowVer,
         });
         if (!result.ok) return setError(firstError(result.error));
         onDone?.();
