@@ -118,7 +118,7 @@ describe("two-way sync plan", () => {
       end: "2026-12-15T06:30:00Z",
     };
     const result = plan({
-      links: [link({ pushedHash: "0".repeat(64) })],
+      links: [link({ pushedHash: hashOf({ ...ONE, title: "Earlier title" }) })],
       remote: [{ id: "ev-7", removed: false, etag: "e2", when: moved }],
     });
     expect(result.saves[0]?.existing).toEqual({ id: "ev-7", etag: "e2" });
@@ -281,11 +281,11 @@ describe("two-way sync run", () => {
 
   it("stops at an outage, keeping the old cursor", async () => {
     const port = fakePort({
-      createEvent: vi.fn(async () => Promise.reject(new CalendarError("unavailable", "busy"))),
+      createEvent: vi.fn(async () => Promise.reject(new CalendarError("unreachable", "offline"))),
     });
     const outcome = await run(port);
     expect(outcome).toMatchObject({
-      stoppedBy: { kind: "unavailable" },
+      stoppedBy: { kind: "unreachable" },
       cursor: "c0",
       progressed: false,
     });

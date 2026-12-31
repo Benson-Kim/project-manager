@@ -1,10 +1,12 @@
 "use client";
 
+import { calendarConnect } from "@/lib/messages/calendar";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { calendarSync as calendarSyncMessages } from "@/lib/messages/projects";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Button } from "@/components/ui/button";
+import { useAnnouncer } from "@/components/ui/announcer";
+import { Button, type ButtonProps } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
@@ -18,19 +20,52 @@ import {
   startCalendarConnectAction,
   syncCalendarConnectionAction,
 } from "../actions/connections";
-import type { CalendarConnectionSummary } from "../repository/calendar-connection";
+import { CALENDAR_SIGN_IN_EVENT } from "../connect-outcome";
+import type { ReachableConnection } from "../connection-reach";
 import { CALENDAR_PROVIDERS, type CalendarProvider } from "../two-way/providers";
 import { connectionLine, type ConnectNotice, syncNotice } from "./sync-notice";
+import { useKeptFocus } from "./use-kept-focus";
 
 const M = calendarSyncMessages.twoWay;
 
 type Props = {
-  connections: CalendarConnectionSummary[];
+  connections: ReachableConnection[];
   ready: Record<CalendarProvider, boolean>;
   notice?: ConnectNotice | null;
 };
 
 type IcloudErrors = { appleId?: string[]; appPassword?: string[] };
+
+/** A sign-in open in the browser: `before` is how that connection looked when it was started. */
+type PendingSignIn = { provider: CalendarProvider; before: string };
+
+const snapshot = (connections: ReachableConnection[], provider: CalendarProvider) =>
+  JSON.stringify(connections.find((c) => c.provider === provider) ?? null);
+
+/**
+ * A button that stays in the tab order while it cannot be used, so the keyboard does not lose its
+ * place and the reason it points to can be read.
+ */
+export function ActionButton({
+  unavailable,
+  onClick,
+  ...props
+}: Omit<ButtonProps, "onClick" | "variant" | "type"> & {
+  unavailable: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      {...props}
+      type="button"
+      variant="secondary"
+      aria-disabled={unavailable || undefined}
+      onClick={() => {
+        if (!unavailable) onClick();
+      }}
+    />
+  );
+}
 
 /**
  * Two-way sync with the person's own Google, Outlook or iCloud calendar. Google and Outlook sign in
@@ -39,13 +74,17 @@ type IcloudErrors = { appleId?: string[]; appPassword?: string[] };
 export function CalendarSyncSetting({ connections, ready, notice = null }: Props) {
   const router = useRouter();
   const { toast } = useToast();
+  const { announce } = useAnnouncer();
+  const { rootRef, onFocus, focusNext } = useKeptFocus();
   const [error, setError] = useState<string | null>(notice?.tone === "error" ? notice.text : null);
   const [movedBack, setMovedBack] = useState(0);
-  const [disconnecting, setDisconnecting] = useState<CalendarConnectionSummary | null>(null);
+  const [disconnecting, setDisconnecting] = useState<ReachableConnection | null>(null);
   const [icloudOpen, setIcloudOpen] = useState(false);
   const [icloudErrors, setIcloudErrors] = useState<IcloudErrors>({});
+  const [signIn, setSignIn] = useState<PendingSignIn | null>(null);
   const [pending, start] = useTransition();
   const noticeShown = useRef(false);
+  const running = useRef(false);
 
   useEffect(() => {
     if (!notice || noticeShown.current) return;
@@ -55,16 +94,40 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
     window.history.replaceState(null, "", `${pathname}${hash}`);
   }, [notice, toast]);
 
+  // The desktop app says here how a sign-in in the browser ended, or that none is coming.
+  useEffect(() => {
+    const ended = () => setSignIn(null);
+    window.addEventListener(CALENDAR_SIGN_IN_EVENT, ended);
+    return () => window.removeEventListener(CALENDAR_SIGN_IN_EVENT, ended);
+  }, []);
+
+  // A window that does not hear that sees the connection itself change.
+  if (signIn && snapshot(connections, signIn.provider) !== signIn.before) setSignIn(null);
+
   const connectedBy = new Map(connections.map((c) => [c.provider, c]));
+  const unconnected = CALENDAR_PROVIDERS.filter((provider) => !connectedBy.has(provider));
   const nothingReady = CALENDAR_PROVIDERS.every((provider) => !ready[provider]);
 
-  const run = (work: () => Promise<void>) => {
+  const quiet = () => {
+    setSignIn(null);
     setError(null);
+  };
+  const fail = (message: string) => {
+    setSignIn(null);
+    setError(message);
+  };
+  const run = (work: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true;
+    quiet();
     start(async () => {
       try {
         await work();
       } catch {
-        setError(errorsMessages.INTERNAL);
+        setDisconnecting(null);
+        fail(errorsMessages.INTERNAL);
+      } finally {
+        running.current = false;
       }
     });
   };
@@ -74,12 +137,22 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
     notifySaved();
   };
 
+  const icloudButton = () => (connectedBy.has("icloud") ? "action-icloud" : "connect-icloud");
   const connect = (provider: CalendarProvider) => {
-    if (provider === "icloud") return setIcloudOpen(true);
+    if (provider === "icloud") {
+      quiet();
+      setIcloudErrors({});
+      return setIcloudOpen(true);
+    }
     run(async () => {
       const result = await startCalendarConnectAction({ provider });
-      if (!result.ok) return setError(result.error.message);
-      if (result.data.outcome !== "redirect") return setError(result.data.message);
+      if (!result.ok) return fail(result.error.message);
+      if (result.data.outcome !== "redirect") return fail(result.data.message);
+      // The desktop app opens the browser and this page stays; elsewhere the page leaves.
+      if ("desktop" in window) {
+        setSignIn({ provider, before: snapshot(connections, provider) });
+        announce(calendarConnect.finishInBrowser);
+      }
       window.location.assign(result.data.url);
     });
   };
@@ -93,49 +166,74 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
       });
       if (!result.ok) {
         setIcloudErrors((result.error.fieldErrors ?? {}) as IcloudErrors);
-        return setError(result.error.message);
+        return fail(result.error.message);
       }
-      if (result.data.outcome !== "connected") return setError(result.data.message);
+      if (result.data.outcome !== "connected") return fail(result.data.message);
+      focusNext("action-icloud");
       setIcloudOpen(false);
-      changed(M.connected);
+      changed(result.data.anotherAccount ? calendarConnect.otherAccountConnected : M.connected);
     });
 
-  const syncNow = (connection: CalendarConnectionSummary) =>
+  const closeIcloud = () => {
+    focusNext(icloudButton());
+    quiet();
+    setIcloudOpen(false);
+  };
+
+  const syncNow = (connection: ReachableConnection) =>
     run(async () => {
       const result = await syncCalendarConnectionAction({
         calendarConnectionId: connection.calendarConnectionId,
       });
       if (!result.ok) {
-        setError(result.error.message);
+        fail(result.error.message);
         return router.refresh();
       }
       const notice = syncNotice(result.data, M.reconnect);
+      const moved = notice.movedBack ?? 0;
+      setMovedBack(moved);
+      if (moved > 0) announce(`${M.movedBack} (${moved})`);
       if (notice.tone === "error") {
-        setError(notice.text);
+        fail(notice.text);
         return router.refresh();
       }
-      setMovedBack(notice.movedBack);
       changed(notice.text);
     });
 
   const disconnect = () =>
     run(async () => {
       if (!disconnecting) return;
-      const result = await deleteCalendarConnectionAction({
-        calendarConnectionId: disconnecting.calendarConnectionId,
-      });
+      const { provider, calendarConnectionId } = disconnecting;
+      const result = await deleteCalendarConnectionAction({ calendarConnectionId });
       setDisconnecting(null);
-      if (!result.ok) return setError(result.error.message);
+      if (!result.ok) {
+        fail(result.error.message);
+        // Another window may have removed it already.
+        return router.refresh();
+      }
       setMovedBack(0);
-      changed(M.disconnected);
+      focusNext(`connect-${provider}`);
+      if (result.data.revocation !== "failed") return changed(M.disconnected);
+      // It did disconnect, so this is a task for the person, not a failure; it stays until closed.
+      const title = calendarConnect.disconnectedNotRevoked(M.providers[provider]);
+      toast({ variant: "warning", title, persist: true });
+      changed();
     });
 
   return (
-    <div data-testid="calendar-sync-setting" className="flex flex-col gap-3 text-sm">
+    <div
+      ref={rootRef}
+      onFocus={onFocus}
+      tabIndex={-1}
+      role="group"
+      aria-label={M.title}
+      data-testid="calendar-sync-setting"
+      className="flex flex-col gap-3 text-sm"
+    >
       <p className="text-ink-muted">{M.intro}</p>
       <ErrorSummary message={error} />
       {movedBack > 0 ? (
-        <p role="status" className="text-ink" data-testid="calendar-sync-moved-back">
+        <p className="text-ink" data-testid="calendar-sync-moved-back">
           {M.movedBack} ({movedBack})
         </p>
       ) : null}
@@ -146,68 +244,40 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
       ) : (
         <ul className="flex flex-col gap-2">
           {connections.map((connection) => (
-            <li
+            <ConnectionRow
               key={connection.calendarConnectionId}
-              className="flex flex-wrap items-center justify-between gap-2"
-              data-testid={`calendar-sync-${connection.provider}`}
-            >
-              <div className="min-w-0">
-                <p className="font-medium text-ink">
-                  {M.providers[connection.provider]}{" "}
-                  <span className="font-normal text-ink-muted">{connection.accountEmail}</span>
-                </p>
-                <ConnectionStatusLine connection={connection} ready={ready[connection.provider]} />
-              </div>
-              <div className="flex gap-2">
-                {connection.status === "reconnect" ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={pending || !ready[connection.provider]}
-                    onClick={() => connect(connection.provider)}
-                  >
-                    {M.connectAgain}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={pending || !ready[connection.provider]}
-                    onClick={() => syncNow(connection)}
-                    data-testid="calendar-sync-now"
-                  >
-                    {M.syncNow}
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={pending}
-                  onClick={() => setDisconnecting(connection)}
-                  data-testid="calendar-sync-disconnect"
-                >
-                  {M.disconnect}
-                </Button>
-              </div>
-            </li>
+              connection={connection}
+              ready={ready[connection.provider]}
+              pending={pending}
+              onConnect={() => connect(connection.provider)}
+              onSync={() => syncNow(connection)}
+              onDisconnect={() => {
+                setSignIn(null);
+                setDisconnecting(connection);
+              }}
+            />
           ))}
         </ul>
       )}
       {icloudOpen ? (
         <form
-          action={connectIcloud}
+          onSubmit={(event) => {
+            // Not a form action: that empties the boxes even when Apple says no.
+            event.preventDefault();
+            connectIcloud(new FormData(event.currentTarget));
+          }}
           className="flex flex-col gap-2"
           data-testid="calendar-sync-icloud"
         >
           <Field label={M.appleId} name="appleId" errors={icloudErrors.appleId}>
-            <Input name="appleId" type="email" autoComplete="username" required />
+            <Input name="appleId" type="email" autoComplete="username" autoFocus required />
           </Field>
           <Field label={M.appPassword} name="appPassword" errors={icloudErrors.appPassword}>
             <PasswordInput name="appPassword" autoComplete="off" required />
           </Field>
           <p className="text-ink-muted">{M.appPasswordHint}</p>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setIcloudOpen(false)}>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={closeIcloud}>
               {actionsMessages.cancel}
             </Button>
             <Button type="submit" pending={pending}>
@@ -216,22 +286,35 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
           </div>
         </form>
       ) : (
-        <div className="flex flex-wrap justify-end gap-2">
-          {CALENDAR_PROVIDERS.filter((provider) => !connectedBy.has(provider)).map((provider) => (
-            <Button
-              key={provider}
-              type="button"
-              variant="secondary"
-              disabled={pending || !ready[provider]}
-              title={ready[provider] ? undefined : M.notSetUp}
-              onClick={() => connect(provider)}
-              data-testid={`calendar-sync-connect-${provider}`}
-            >
-              {M.connect(M.providers[provider])}
-            </Button>
-          ))}
-        </div>
+        <>
+          <div className="flex flex-wrap justify-end gap-2">
+            {unconnected.map((provider) => (
+              <ActionButton
+                key={provider}
+                unavailable={pending || !ready[provider]}
+                aria-describedby={ready[provider] ? undefined : `calendar-unavailable-${provider}`}
+                onClick={() => connect(provider)}
+                data-focus={`connect-${provider}`}
+                data-testid={`calendar-sync-connect-${provider}`}
+              >
+                {M.connect(M.providers[provider])}
+              </ActionButton>
+            ))}
+          </div>
+          {unconnected
+            .filter((provider) => !ready[provider])
+            .map((provider) => (
+              <p
+                key={provider}
+                id={`calendar-unavailable-${provider}`}
+                className="text-right text-ink-muted"
+              >
+                {calendarConnect.unavailable(M.providers[provider])}
+              </p>
+            ))}
+        </>
       )}
+      {signIn ? <p className="text-ink">{calendarConnect.finishInBrowser}</p> : null}
       <ConfirmDialog
         open={disconnecting !== null}
         onOpenChange={(open) => !open && setDisconnecting(null)}
@@ -240,18 +323,67 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
         confirmLabel={M.disconnect}
         onConfirm={disconnect}
         pending={pending}
-      />
+      >
+        {disconnecting?.provider === "google" ? (
+          <p className="text-sm text-ink">{calendarConnect.otherComputers}</p>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }
 
-function ConnectionStatusLine({
+function ConnectionRow({
   connection,
   ready,
+  pending,
+  onConnect,
+  onSync,
+  onDisconnect,
 }: {
-  connection: CalendarConnectionSummary;
+  connection: ReachableConnection;
   ready: boolean;
+  pending: boolean;
+  onConnect: () => void;
+  onSync: () => void;
+  onDisconnect: () => void;
 }) {
+  const { provider } = connection;
   const line = connectionLine(connection, ready);
-  return <p className={line.tone === "error" ? "text-danger" : "text-ink-muted"}>{line.text}</p>;
+  const sync = line.action === "syncNow";
+  const lineId = `calendar-status-${provider}`;
+  return (
+    <li
+      className="flex flex-wrap items-center justify-between gap-2"
+      data-testid={`calendar-sync-${provider}`}
+    >
+      <div className="min-w-0 break-words">
+        <p className="font-medium text-ink">
+          {M.providers[provider]}{" "}
+          <span className="font-normal text-ink-muted">{connection.accountEmail}</span>
+        </p>
+        <p id={lineId} className={line.tone === "error" ? "text-danger" : "text-ink-muted"}>
+          {line.text}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {/* One button for both, so the focus stays when a sync turns it into "Connect again". */}
+        <ActionButton
+          unavailable={pending || !ready}
+          aria-describedby={ready ? undefined : lineId}
+          onClick={sync ? onSync : onConnect}
+          data-focus={`action-${provider}`}
+          data-testid={sync ? "calendar-sync-now" : undefined}
+        >
+          {sync ? M.syncNow : M.connectAgain}
+        </ActionButton>
+        <ActionButton
+          unavailable={pending}
+          onClick={onDisconnect}
+          data-testid="calendar-sync-disconnect"
+        >
+          {M.disconnect}
+        </ActionButton>
+      </div>
+    </li>
+  );
 }

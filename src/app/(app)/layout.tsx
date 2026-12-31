@@ -21,6 +21,7 @@ import { mintRequestId, normalizeRequestId, runWithRequestContext } from "@/lib/
 import { ViewerTimeZone } from "@/components/shell/viewer-time-zone";
 import { IdleSignOut } from "@/modules/auth/components/idle-sign-out";
 import { CalendarAutoSync } from "@/modules/calendar-sync/components/calendar-auto-sync";
+import { CalendarSignInReply } from "@/modules/calendar-sync/components/calendar-sign-in-reply";
 import { calendarSyncRuntime } from "@/modules/calendar-sync/sync-runtime";
 import { addWbsItemAction } from "@/modules/key-deliverables/actions";
 import { listProjectOptions } from "@/modules/projects/repository/projects";
@@ -131,7 +132,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           >
             <ViewerTimeZone />
             <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} />
-            {desktopCalendarSync() ? <CalendarAutoSync /> : null}
+            {desktopCalendarSync() ? (
+              <>
+                <CalendarAutoSync />
+                <CalendarSignInReply />
+              </>
+            ) : null}
             <AddProjectRight allowed={canCreateProject}>
               <AddDeliverableWith save={addWbsItemAction}>{children}</AddDeliverableWith>
             </AddProjectRight>

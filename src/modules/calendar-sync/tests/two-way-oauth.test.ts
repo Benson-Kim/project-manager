@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
+  allowsCalendar,
   authorizeUrl,
   exchangeCode,
   OAUTH_ENDPOINTS,
@@ -45,6 +46,24 @@ describe("calendar sign-in requests", () => {
     expect(all.some((s) => /calendar$|\.readonly|Mail|User\.|Contacts|\.All/.test(s))).toBe(false);
   });
 
+  it("offers the account choice, with a hint when one is known", () => {
+    const request = { redirectUri, state: "st", challenge: "c" };
+    const bare = new URL(authorizeUrl("google", client, request));
+    expect(bare.searchParams.get("prompt")).toBe("consent select_account");
+    expect(bare.searchParams.has("login_hint")).toBe(false);
+    const hinted = authorizeUrl("google", client, { ...request, loginHint: "pat@example.com" });
+    expect(new URL(hinted).searchParams.get("login_hint")).toBe("pat@example.com");
+  });
+
+  it("knows when the calendar permission was not given", () => {
+    const grant = { accessToken: "a", refreshToken: "r", expiresInSeconds: 1 };
+    const scope = `openid ${OAUTH_ENDPOINTS.google.scopes[0]}`;
+    expect(allowsCalendar("google", { ...grant, scope })).toBe(true);
+    expect(allowsCalendar("google", grant)).toBe(true);
+    expect(allowsCalendar("google", { ...grant, scope: "openid email" })).toBe(false);
+    expect(allowsCalendar("microsoft", { ...grant, scope: "openid" })).toBe(true);
+  });
+
   it("sends the verifier and redirect address on exchange, with a timeout and no redirects", async () => {
     const issued = randomBytes(12).toString("hex");
     const fetchImpl = vi.fn<FetchLike>(async () =>
@@ -83,11 +102,11 @@ describe("calendar sign-in requests", () => {
   it("tells a refused grant from an unreachable service", async () => {
     const refused = vi.fn<FetchLike>(async () => reply(400, { error: "invalid_grant" }));
     await expect(refreshAccess(refused, "google", client, "r")).rejects.toMatchObject({
-      kind: "rejected",
+      kind: "signin",
     });
     const down = vi.fn<FetchLike>(async () => reply(503, {}));
     await expect(refreshAccess(down, "google", client, "r")).rejects.toMatchObject({
-      kind: "unavailable",
+      kind: "busy",
     });
     const offline = vi.fn<FetchLike>(async () => {
       throw new TypeError("network");

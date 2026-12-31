@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { accountEmail } from "../two-way/account-email";
+import { signedInAccount } from "../two-way/account-email";
+import { accountHashes } from "../two-way/account-identity";
 import { OAuthError, type FetchLike } from "../two-way/oauth-client";
+import { createTokenCipher } from "../two-way/token-crypto";
 
 const client = { clientId: "client-a", clientSecret: null };
 const issued = () => randomBytes(12).toString("hex");
@@ -26,13 +28,18 @@ const reply = (status: number, body: unknown) =>
 
 describe("the account a calendar sign-in belongs to", () => {
   it("reads Google's verified address from the ID token, without another call", async () => {
-    const result = await accountEmail(
+    const result = await signedInAccount(
       noFetch,
       "google",
       client,
       grant({ idToken: idToken(googleClaims) }),
     );
-    expect(result).toBe("ann@example.com");
+    expect(result).toEqual({ email: "ann@example.com", subject: null });
+    const named = grant({ idToken: idToken({ ...googleClaims, sub: "1042" }) });
+    expect(await signedInAccount(noFetch, "google", client, named)).toEqual({
+      email: "ann@example.com",
+      subject: "1042",
+    });
   });
 
   it.each([
@@ -43,8 +50,8 @@ describe("the account a calendar sign-in belongs to", () => {
     ["no address", idToken({ ...googleClaims, email: undefined })],
     ["an unreadable token", "not.a-token.at-all"],
   ])("refuses Google sign-in with %s", async (_label, token) => {
-    const run = accountEmail(noFetch, "google", client, grant(token ? { idToken: token } : {}));
-    await expect(run).rejects.toMatchObject({ kind: "rejected" });
+    const run = signedInAccount(noFetch, "google", client, grant(token ? { idToken: token } : {}));
+    await expect(run).rejects.toMatchObject({ kind: "refused" });
   });
 
   it("reads the Outlook calendar's owner with the access token, a timeout and no redirects", async () => {
@@ -52,7 +59,10 @@ describe("the account a calendar sign-in belongs to", () => {
     const fetchImpl = vi
       .fn<FetchLike>()
       .mockResolvedValue(reply(200, { owner: { address: "Bo@Example.org" } }));
-    expect(await accountEmail(fetchImpl, "microsoft", client, access)).toBe("bo@example.org");
+    expect(await signedInAccount(fetchImpl, "microsoft", client, access)).toEqual({
+      email: "bo@example.org",
+      subject: null,
+    });
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe("https://graph.microsoft.com/v1.0/me/calendar?$select=owner");
     expect(init.headers).toMatchObject({ authorization: `Bearer ${access.accessToken}` });
@@ -65,17 +75,29 @@ describe("the account a calendar sign-in belongs to", () => {
     const down = vi.fn<FetchLike>().mockRejectedValue(new TypeError("fetch failed"));
     const refused = vi.fn<FetchLike>().mockResolvedValue(reply(401, {}));
     const noOwner = vi.fn<FetchLike>().mockResolvedValue(reply(200, { owner: {} }));
-    await expect(accountEmail(busy, "microsoft", client, grant())).rejects.toMatchObject({
-      kind: "unavailable",
+    await expect(signedInAccount(busy, "microsoft", client, grant())).rejects.toMatchObject({
+      kind: "busy",
     });
-    await expect(accountEmail(down, "microsoft", client, grant())).rejects.toMatchObject({
-      kind: "unavailable",
+    await expect(signedInAccount(down, "microsoft", client, grant())).rejects.toMatchObject({
+      kind: "unreachable",
     });
-    await expect(accountEmail(refused, "microsoft", client, grant())).rejects.toBeInstanceOf(
+    await expect(signedInAccount(refused, "microsoft", client, grant())).rejects.toBeInstanceOf(
       OAuthError,
     );
-    await expect(accountEmail(noOwner, "microsoft", client, grant())).rejects.toMatchObject({
-      kind: "rejected",
+    await expect(signedInAccount(noOwner, "microsoft", client, grant())).rejects.toMatchObject({
+      kind: "refused",
     });
+  });
+});
+
+describe("telling one account from another", () => {
+  it("goes by the address however it is written, and by the subject where there is one", () => {
+    const cipher = createTokenCipher(randomBytes(32));
+    const of = (email: string, subject: string | null) =>
+      accountHashes(cipher, "google", { email, subject });
+
+    expect(of("Ann@Example.com", "1").emailHash).toBe(of("ann@example.com", "2").emailHash);
+    expect(of("ann@example.com", "1").subjectHash).not.toBe(of("ann@example.com", "2").subjectHash);
+    expect(of("ann@example.com", null).subjectHash).toBeNull();
   });
 });

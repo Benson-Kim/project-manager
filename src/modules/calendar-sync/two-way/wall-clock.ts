@@ -7,7 +7,7 @@ const WALL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
 
 function wallOf(instantMs: number, timeZone: string): string {
   const wall = wallClockInZone(timeZone, new Date(instantMs));
-  if (!wall) throw new CalendarError("rejected", "The time zone is not recognised.");
+  if (!wall) throw new CalendarError("item", "The time zone is not recognised.");
   return wall.toISOString().slice(0, 16);
 }
 
@@ -35,7 +35,7 @@ export function knownTimeZone(name: string): string | null {
 export function instantToWall(instant: string, timeZone: string): string {
   const at = Date.parse(instant);
   if (Number.isNaN(at))
-    throw new CalendarError("unavailable", "The calendar sent an unreadable time.");
+    throw new CalendarError("unreachable", "The calendar sent an unreadable time.");
   return wallOf(at, timeZone);
 }
 
@@ -48,7 +48,7 @@ export function wallToInstant(wall: string, timeZone: string): string {
   const minute = WALL.test(wall) ? wall.slice(0, 16) : "";
   const target = wallMs(minute);
   if (Number.isNaN(target) || new Date(target).toISOString().slice(0, 16) !== minute) {
-    throw new CalendarError("rejected", "The to-do time is not readable.");
+    throw new CalendarError("item", "The to-do time is not readable.");
   }
   const before = offsetAt(target - DAY_MS, timeZone);
   const after = offsetAt(target + DAY_MS, timeZone);

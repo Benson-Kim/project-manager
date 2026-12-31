@@ -23,9 +23,11 @@ import { startCalendarFeed, type CalendarFeedServer } from "./calendar-feed";
 import {
   calendarCallbackListener,
   type CalendarCallbackListener,
+  calendarSignInReply,
   loadCalendarTokenKey,
   pickCalendarPort,
 } from "./calendar-loopback";
+import { finishCalendarSignIn, tellSignInStopped } from "./calendar-reply";
 import { spawn } from "child_process";
 import crypto from "crypto";
 import fs from "fs";
@@ -44,6 +46,12 @@ import {
   backupDatabase,
   latestBackup,
   restoreDatabase,
+  stageBackup,
+  withStagedBackup,
+  isRemoteBackup,
+  finishInterruptedRestore,
+  canServeAfterFailedRestore,
+  UnfinishedRestoreError,
   type BackupKind,
   type BackupResult,
 } from "./backup";
@@ -66,12 +74,7 @@ import {
   wantsDatabaseDeploy,
 } from "./db-deploy";
 import { describeSchemaState, readSchemaState, schemaStampId } from "./db-schema-state";
-import {
-  copyFolderAdvice,
-  isNetworkPath,
-  openBackupFolder,
-  openFolderChecks,
-} from "./backup-folder";
+import { copyFolderAdvice, openBackupFolder, openFolderChecks } from "./backup-folder";
 import { canVerifyBackups } from "./backup-permission";
 import { createDbWatchdog } from "./db-watchdog";
 import { createDatabaseRecovery, type DatabaseRecovery } from "./db-recovery";
@@ -82,7 +85,7 @@ import { mainFrameFromApp } from "./sender-gate";
 import { endRun, nothingOpen } from "./run-marker";
 import { bundledPageUrl, registerBundledPageScheme, serveBundledPages } from "./bundled-page";
 import { contextMenuTemplate, type ContextMenuPageExtras } from "./context-menu";
-import { createExclusive } from "./exclusive";
+import { createExclusive, singleEntry } from "./exclusive";
 import { GrammarChecker } from "./grammar";
 import {
   CROSS_LINK_COMPLETE_CHANNEL,
@@ -142,6 +145,8 @@ import {
 } from "./tray";
 import { setupAutoUpdater } from "./updater";
 import { restoreSources, restoreUploads } from "./uploads-mirror";
+import { countMissingAttachments } from "./attachment-check";
+import { elevatedStaging } from "./restore-elevated";
 import { SettingsStore, isSafeBackupCopyDir } from "./user-settings";
 import { detachedPlacement, type Placement } from "./window-placement";
 import { windowTitle } from "./window-title";
@@ -184,15 +189,20 @@ let config: MachineConfig | null = null;
 let server: NextServer | null = null;
 let calendarFeed: CalendarFeedServer | null = null;
 let calendarSignIn: CalendarCallbackListener | null = null;
+let calendarSignInPort: number | null = null;
 const listenForCalendarSignIn = (port: number): CalendarCallbackListener =>
   calendarCallbackListener({
     port,
     onCallback: (query) => {
       if (!server || !mainWindow) return;
-      mainWindow
-        .loadURL(`${server.url}/api/calendar-sync/callback?${query}`)
-        .catch(() => undefined);
       showMain();
+      // Never loads the reply into the window: an open form would be lost or would block it.
+      const page = mainWindow.webContents;
+      void finishCalendarSignIn(page, server.url, query).then((text) => {
+        if (!text) return;
+        void tellSignInStopped(page);
+        return message("info", messages.calendarDesktop.title, text);
+      });
     },
     onError: (err) => {
       log.warn(`[calendar-sync] sign-in listener: ${describeError(err)}`);
@@ -373,7 +383,7 @@ function keepTitlesShort(win: BrowserWindow): void {
 }
 
 /** The one way out of the app: web and mail addresses only, opened by the system. */
-function openExternally(target: string): void {
+function openExternally(target: string, waitingPage?: WebContents): void {
   if (/[\u0000-\u0020\u007f-\u009f]/.test(target)) return;
   try {
     const parsed = new URL(target);
@@ -390,10 +400,21 @@ function openExternally(target: string): void {
   } catch {
     return;
   }
+  const isCalendarLink =
+    calendarSignInPort !== null && calendarSignInReply(target, calendarSignInPort) !== null;
   void (calendarSignIn?.watch(target) ?? Promise.resolve(true)).then((ready) => {
-    if (!ready) return;
+    if (!ready) {
+      if (isCalendarLink && waitingPage) void tellSignInStopped(waitingPage);
+      return;
+    }
     if (/^https?:\/\//i.test(target) || /^mailto:/i.test(target))
-      shell.openExternal(target).catch(() => undefined);
+      shell.openExternal(target).catch(() => {
+        if (isCalendarLink) {
+          if (waitingPage) void tellSignInStopped(waitingPage);
+          const copy = messages.calendarDesktop;
+          void message("warning", copy.browserTitle, copy.browserFailed, copy.browserDetail);
+        }
+      });
   });
 }
 
@@ -425,7 +446,7 @@ function guardContents(contents: WebContents, origin: string): void {
   let placement: Placement | null = null;
   contents.setWindowOpenHandler(({ url: target }) => {
     if (!isOwn(target)) {
-      openExternally(target);
+      openExternally(target, contents);
       return { action: "deny" };
     }
     placement = detachedWindowPlacement();
@@ -453,7 +474,7 @@ function guardContents(contents: WebContents, origin: string): void {
   contents.on("will-navigate", (e, target) => {
     if (!isOwn(target)) {
       e.preventDefault();
-      openExternally(target);
+      openExternally(target, contents);
     }
   });
   contents.on("will-redirect", (e, target) => {
@@ -1506,7 +1527,24 @@ function promptAdminCredentials(): Promise<{ identity: string; password: string 
 
 const restoreBackoff = createBackoffTracker();
 
-async function restoreAction(): Promise<void> {
+const restoreAction = singleEntry(runRestore, () =>
+  message("info", "Restore backup", messages.desktopBackup.restoreBusy),
+);
+
+/** A small window saying what is being worked on; returns what closes it. */
+function showWorking(text: string): () => void {
+  const win = createSplash();
+  win.webContents.once("did-finish-load", () => {
+    void win.webContents
+      .executeJavaScript(`document.getElementById('status').textContent = ${JSON.stringify(text)}`)
+      .catch(() => undefined);
+  });
+  return () => {
+    if (!win.isDestroyed()) win.close();
+  };
+}
+
+async function runRestore(): Promise<void> {
   if (!config || !server) return;
   const gate = restoreBackoff.canAttempt();
   if (!gate.allowed) {
@@ -1546,7 +1584,7 @@ async function restoreAction(): Promise<void> {
   });
   if (pick.canceled || !pick.filePaths[0]) return;
   const file = pick.filePaths[0];
-  if (isNetworkPath(file)) {
+  if (await isRemoteBackup(file)) {
     await message("warning", "Restore backup", messages.desktopBackup.restoreFromNetwork, file);
     return;
   }
@@ -1554,7 +1592,9 @@ async function restoreAction(): Promise<void> {
     type: "warning",
     title: "Restore backup",
     message: "Replace ALL current data with this backup?",
-    detail: `${file}\n\nA safety backup of the current data is taken first. The app will be unavailable for a moment.`,
+    detail:
+      `${file}\n\nA safety backup of the current data is taken first. ` +
+      `The app will be unavailable for a moment.\n\n${messages.desktopBackup.restoreMayAsk}`,
     buttons: ["Restore", "Cancel"],
     defaultId: 1,
     cancelId: 1,
@@ -1565,42 +1605,85 @@ async function restoreAction(): Promise<void> {
   const srv = server;
   let filesNote: string | undefined;
   let safetyBackup: string | undefined;
-  const task = backups.run(async () => {
-    safetyBackup = (await backupAndRecord("pre-restore", cfg)).file;
-    await srv.stopAndWait();
+  let mustClose = false;
+  const stage = async () => {
+    const done = showWorking(messages.desktopBackup.restoreCopying);
     try {
-      await restoreDatabase(file, { target: cfg.sql, backupDir: cfg.backupDir, log });
-      // An older backup may predate the current schema: upgrade it.
-      await applyDatabaseSchema({
-        target: cfg.sql,
-        dbDir: paths.dbDir,
+      return await stageBackup(file, {
+        backupDir: cfg.backupDir,
         log,
-        forceReapplyProcs: true,
-        verifyIntegrity: async () => {
-          await verifyResourceIntegrity();
-        },
-        stamp: schemaStampId(app.getVersion()),
+        elevate: elevatedStaging({
+          scriptPath: paths.stageRestoreScript,
+          beta: APP_BETA,
+          packaged: app.isPackaged,
+          log,
+        }),
       });
-      filesNote = await restoreAttachmentFiles(cfg, file);
-      const created = await ensureAdminAccount(cfg.sql, await loadArgon2(), log);
-      if (created) {
-        await showNewAdminPassword(
-          created.password,
-          created.replaced ? messages.desktopAdmin.replaced : messages.desktopAdmin.restored,
-        );
-      }
     } finally {
-      await licenceSetup?.manager
-        ?.flushAfterRestore()
-        .catch((err) => log.warn(`[restore] licence mirror flush failed: ${describeError(err)}`));
-      try {
-        const url = await srv.start();
-        reloadAllAppWindows(url);
-      } catch (startErr) {
-        log.error("[restore] server restart after restore failed", startErr);
-      }
+      done();
     }
-  });
+  };
+  const task = backups.run(() =>
+    // Staged first, so that a refused approval leaves the app and its data exactly as they were.
+    withStagedBackup(stage, async (staged) => {
+      safetyBackup = (await backupAndRecord("pre-restore", cfg)).file;
+      await srv.stopAndWait();
+      try {
+        await restoreDatabase(file, {
+          target: cfg.sql,
+          backupDir: cfg.backupDir,
+          dbDir: paths.dbDir,
+          webLogin: cfg.sqlWeb?.user,
+          staged,
+          log,
+        });
+        // An older backup may predate the current schema: upgrade it.
+        await applyDatabaseSchema({
+          target: cfg.sql,
+          dbDir: paths.dbDir,
+          log,
+          forceReapplyProcs: true,
+          verifyIntegrity: async () => {
+            await verifyResourceIntegrity();
+          },
+          stamp: schemaStampId(app.getVersion()),
+        });
+        filesNote = [await restoreAttachmentFiles(cfg, file), await missingAttachmentsNote(cfg)]
+          .filter(Boolean)
+          .join("\n\n");
+        const created = await ensureAdminAccount(cfg.sql, await loadArgon2(), log);
+        if (created) {
+          await showNewAdminPassword(
+            created.password,
+            created.replaced ? messages.desktopAdmin.replaced : messages.desktopAdmin.restored,
+          );
+        }
+      } catch (err) {
+        mustClose = !(await canServeAfterFailedRestore(err, {
+          target: cfg.sql,
+          dbDir: paths.dbDir,
+          webLogin: cfg.sqlWeb?.user,
+          log,
+        }));
+        // Start-up finishes the database, but it does not know which backup the files came from.
+        if (mustClose) filesNote = await restoreAttachmentFiles(cfg, file);
+        throw err;
+      } finally {
+        await licenceSetup?.manager
+          ?.flushAfterRestore()
+          .catch((err) => log.warn(`[restore] licence mirror flush failed: ${describeError(err)}`));
+        // Its syncs would take the restored to-dos for edits made in the calendar.
+        if (!mustClose) {
+          try {
+            const url = await srv.start();
+            reloadAllAppWindows(url);
+          } catch (startErr) {
+            log.error("[restore] server restart after restore failed", startErr);
+          }
+        }
+      }
+    }),
+  );
   try {
     await task;
     await recordDesktopRestoreAudit(cfg.sql, "succeeded", undefined, verified.userId).catch(
@@ -1615,15 +1698,86 @@ async function restoreAction(): Promise<void> {
       verified.userId,
     ).catch(() => undefined);
     log.error("[restore] failed", err);
+    const copy = messages.desktopBackup;
     await messageAbout(
       safetyBackup,
       "error",
-      "Restore failed",
-      "The restore did not complete.",
-      safetyBackup
-        ? `${errorMessage(err)}\n\nA safety backup of the previous data is here:\n${safetyBackup}`
-        : errorMessage(err),
+      mustClose ? copy.unfinishedTitle : "Restore failed",
+      mustClose ? copy.restoreUnfinished : "The restore did not complete.",
+      [
+        !(err instanceof UnfinishedRestoreError) && errorMessage(err),
+        safetyBackup && `A safety backup of the previous data is here:\n${safetyBackup}`,
+        filesNote,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     );
+    if (mustClose) {
+      quitting = true;
+      app.quit();
+    }
+  }
+}
+
+/**
+ * Completes a restore that stopped before the calendar links were marked. False when the person
+ * closes instead: the app never opens on unmarked links.
+ */
+async function finishRestoreBeforeOpening(cfg: MachineConfig): Promise<boolean> {
+  for (;;) {
+    try {
+      await finishInterruptedRestore({
+        target: cfg.sql,
+        dbDir: paths.dbDir,
+        webLogin: cfg.sqlWeb?.user,
+        log,
+      });
+      return true;
+    } catch (err) {
+      if (!(err instanceof UnfinishedRestoreError)) throw err;
+    }
+    const choice = await askAboutUnfinishedRestore(cfg);
+    if (choice === "close") return false;
+    showSplash();
+    if (choice === "retry") continue;
+    try {
+      if ((await repairWithApproval()) === 0) {
+        relaunchAndExit();
+        return false;
+      }
+      log.warn("[restore] the repair did not complete");
+    } catch (err) {
+      log.warn(`[restore] the repair did not complete: ${describeError(err)}`);
+    }
+  }
+}
+
+async function askAboutUnfinishedRestore(
+  cfg: MachineConfig,
+): Promise<"retry" | "repair" | "close"> {
+  const copy = messages.desktopBackup;
+  const safety = await latestBackup(cfg.backupDir, cfg.sql.database, "pre-restore");
+  const detail = [
+    copy.unfinishedSteps,
+    safety && `${copy.unfinishedSafetyCopy}\n${safety.file}`,
+    `${copy.unfinishedSendLog}\n${log.file}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  hideSplash();
+  for (;;) {
+    const { response } = await dialog.showMessageBox({
+      type: "error",
+      title: copy.unfinishedTitle,
+      message: copy.unfinished,
+      detail,
+      buttons: [copy.tryAgain, messages.desktopDatabase.repair, copy.openFolder, copy.quit],
+      defaultId: 0,
+      cancelId: 3,
+      noLink: true,
+    });
+    if (response !== 2) return response === 0 ? "retry" : response === 1 ? "repair" : "close";
+    await shell.openPath(cfg.backupDir);
   }
 }
 
@@ -1634,7 +1788,7 @@ async function restoreAction(): Promise<void> {
 async function restoreAttachmentFiles(cfg: MachineConfig, bakFile: string): Promise<string> {
   const sources = restoreSources(bakFile, settings.get().backupCopyDir);
   if (!cfg.uploadsDir) {
-    return `Attachments are off on this PC, so their files were not copied back. They stay in ${sources.join(" and ")}.`;
+    return `Attachments are off on this PC, so no files were copied back. Any copies stay in ${sources.join(" and ")}.`;
   }
   try {
     const { copied, damaged } = await restoreUploads(sources, cfg.uploadsDir);
@@ -1646,15 +1800,27 @@ async function restoreAttachmentFiles(cfg: MachineConfig, bakFile: string): Prom
         `in every backup copy and could not be restored.`
       );
     }
-    return copied > 0
-      ? `${copied} attachment file(s) copied back.`
-      : "No attachment files were missing or damaged.";
+    return copied > 0 ? `${copied} attachment file(s) copied back.` : "";
   } catch (err) {
     log.error("[restore] attachment files", err);
     return (
       `Attachment files could not all be copied back: ${errorMessage(err)}\n\n` +
       `Copy ${sources[0]} into ${cfg.uploadsDir} (keep the folders inside).`
     );
+  }
+}
+
+/** What the restored records still lack, whichever folders the copy found or did not find. */
+async function missingAttachmentsNote(cfg: MachineConfig): Promise<string> {
+  const copy = messages.desktopBackup;
+  try {
+    const missing = await countMissingAttachments(cfg.sql, cfg.uploadsDir);
+    if (missing === 0) return copy.attachmentsAllHere;
+    log.warn(`[restore] ${missing} attachment record(s) have no file on this PC`);
+    return copy.attachmentsMissing(missing);
+  } catch (err) {
+    log.error("[restore] the attachment files could not be checked", err);
+    return copy.attachmentsUnchecked;
   }
 }
 
@@ -1851,6 +2017,11 @@ async function bootstrap(): Promise<void> {
     setSplashStatus("Checking Modulus's files…");
     await verifyResourceIntegrity();
     setSplashStatus("Checking the database…");
+    if (!(await finishRestoreBeforeOpening(cfg))) {
+      quitting = true;
+      app.quit();
+      return;
+    }
     // Before the schema check, which may take a backup this login cannot verify.
     await offerBackupPermission(cfg);
     if (!(await ensureSchemaDeployed(cfg))) {
@@ -1882,6 +2053,7 @@ async function bootstrap(): Promise<void> {
       });
     }
     const calendarPort = await pickCalendarPort();
+    calendarSignInPort = calendarPort;
     calendarSignIn?.close();
     calendarSignIn = listenForCalendarSignIn(calendarPort);
     calendarFeed?.close();

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
 const FORMAT = 1;
 const IV_BYTES = 12;
@@ -11,6 +11,8 @@ export type SealContext = { userId: number; purpose: string };
 export type TokenCipher = {
   seal(plain: string, context: SealContext): Buffer;
   open(sealed: Buffer, context: SealContext): string;
+  /** A keyed hash, in hex: the same value and key always give the same one. */
+  fingerprint(value: string): string;
 };
 
 export class SealedValueError extends Error {
@@ -34,7 +36,10 @@ function aad(context: SealContext): Buffer {
 export function createTokenCipher(key: Buffer): TokenCipher {
   if (key.length !== KEY_BYTES) throw new Error("Calendar token key must be 32 bytes.");
   const secret = Buffer.from(key);
+  // A key of its own, so no hash is ever made with the sealing key itself.
+  const hashKey = createHmac("sha256", secret).update("calendar-fingerprint").digest();
   return {
+    fingerprint: (value) => createHmac("sha256", hashKey).update(value, "utf8").digest("hex"),
     seal(plain, context) {
       const iv = randomBytes(IV_BYTES);
       const cipher = createCipheriv("aes-256-gcm", secret, iv);

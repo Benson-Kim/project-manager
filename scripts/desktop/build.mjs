@@ -69,6 +69,7 @@ async function setupHashes() {
     "remove-all-users-install.ps1": await sha256(
       join(root, "electron", "setup", "remove-all-users-install.ps1"),
     ),
+    "stage-restore.ps1": await sha256(join(root, "electron", "setup", "stage-restore.ps1")),
     "SQLEXPR_x64_ENU.exe": JSON.parse(
       readFileSync(join(root, "scripts", "desktop", "sql-express.pin.json"), "utf-8"),
     ).sha256,
@@ -282,6 +283,7 @@ for (const rel of [
   "standalone/public",
   "setup/provision.ps1",
   "setup/remove-all-users-install.ps1",
+  "setup/stage-restore.ps1",
   "icon.ico",
 ]) {
   if (!existsSync(join(unpacked, rel))) problems.push(`missing ${rel}`);
@@ -290,7 +292,7 @@ const unshipped = missingExternalDeps(root, join(unpacked, "standalone"));
 if (unshipped.length) problems.push(`the external server packages require packages the installer does not carry: ${unshipped.join(", ")}`);
 const media = join(unpacked, "sql-express", "SQLEXPR_x64_ENU.exe");
 if (full !== existsSync(media)) problems.push(full ? "missing sql-express/SQLEXPR_x64_ENU.exe" : "the update installer carries the SQL Server media");
-for (const sub of ["migrations", "procs", "seed"]) {
+for (const sub of ["migrations", "procs", "seed", "restore"]) {
   const want = countSql(join(root, "db", sub));
   const got = countSql(join(unpacked, "db", sub));
   if (want !== got) problems.push(`db/${sub}: ${got} of ${want} .sql files packaged`);

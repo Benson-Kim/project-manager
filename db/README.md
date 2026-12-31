@@ -56,6 +56,8 @@ CI proof: the `db:apply` job (opt-in `[db]` commit flag; automatic on develop/ma
 | 006 | Stakeholders refinements (module #6): CHECK constraints for the requirements row-70 dropdown vocabularies — `CommunicationPreference IN (Email, Phone, Meetings)`, `EngagementLevel IN (High, Medium, Low)`, NULL allowed (CHECK over lookup tables: fixed short lists, no admin editing). `usp_Stakeholder_List` altered in place: gains `@EngagementLevel` filter, `EmailAddress` search and `ProjectRole` in the sort whitelist. |
 | 164 | Pictures on a whiteboard (ADR-0103): `app.WhiteboardFile` links `app.Whiteboard` to `app.FileAttachment`, one whiteboard per picture. Procs: `whiteboard/usp_Whiteboard_{AddFile,CanAddFile,GetFile,ListFiles,RenameFile,RemoveFile,SyncFiles}`. |
 | 165 | Names of the built-in project fields (ADR-0104): `app.ProjectFieldLabel` (one row per renamed field of DO, DA, DAS, A1, with `RowVer`); project data unchanged. Procs: `project-field-label/usp_ProjectFieldLabel_{List,Save}`. |
+| 166 | Reconnecting a calendar keeps its links (ADR-0086): `app.CalendarConnection` keeps disconnected rows (empty token, calendar id and event links preserved), adds `AccountSubjectHash`, `AccountEmailHash`, `ClientIdHash` and `LastErrorKind`, enforces at most one live row per person and provider, and lets the same account revive its row. Procs: `usp_CalendarConnection_{Delete,FindCalendar,GetForSync,ListMine,PutAway,RecordAttempt,RecordSync,Save}`, `usp_CalendarEventLink_Apply`. |
+| 167 | Deactivated accounts keep no calendar connections (ADR-0086): deletes calendar connections and event links (by cascade) for accounts already inactive or deleted, and audits each removal. Procs: `usp_CalendarConnection_{RemoveAllForUser,Save}`, `usp_User_{Deactivate,Update}`. |
 
 ## Stored-procedure catalogue (after module #3)
 
@@ -106,8 +108,8 @@ Contracts (uniform, generated together):
 | `usp_User_Create` | insert + in-tran audit; `50005 DUPLICATE` on live username; returns row WITHOUT `PasswordHash` |
 | `usp_User_GetById` / `usp_User_List` | never return `PasswordHash`; List per ADR-0016 |
 | `usp_User_GetByUsername` | credentials lookup — the ONLY proc returning the hash; empty set (no THROW) for unknown users so the login message stays generic |
-| `usp_User_Update` | profile/role/state; `50002 CONFLICT` on `@RowVer`; bumps `SessionVersion` when role/active changes |
-| `usp_User_Deactivate` | `IsActive = 0` + `SessionVersion` bump (users are deactivated, not soft-deleted — audit attribution survives) |
+| `usp_User_Update` | profile/role/state; `50002 CONFLICT` on `@RowVer`; bumps `SessionVersion` when role/active changes; making an account inactive also turns its calendar links off and deletes its calendar connections |
+| `usp_User_Deactivate` | `IsActive = 0` + `SessionVersion` bump (users are deactivated, not soft-deleted — audit attribution survives); turns calendar links off and deletes calendar connections |
 | `usp_User_SetPassword` | new hash, resets lockout, bumps `SessionVersion`; audit row carries NO hash |
 | `usp_User_RecordLoginAttempt` | per-user lockout state machine (backoff 30 s·2^n from 5th failure, cap 30 min) + in-proc `Login`/`LoginFailed` audit |
 | `usp_User_BumpSessionVersion` | server-side revocation of all outstanding JWTs |

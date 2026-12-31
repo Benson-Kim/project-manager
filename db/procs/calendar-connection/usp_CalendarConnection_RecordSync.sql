@@ -1,6 +1,8 @@
 -- usp_CalendarConnection_RecordSync — store the result of one sync of the actor's connection: the
 -- provider's new change token, the outcome, a rotated refresh token when the provider sent one, the
 -- calendar the sync wrote to, and the person's time zone when the sync ran from their own request and it has changed.
+-- @LastError replaces what was there: NULL after a clean sync, a note after one that left something out.
+-- @LastErrorKind says what kind of problem that note is.
 -- @LinksBefore drops the links of occurrences before that day, so they do not pile up for ever; an
 -- occurrence moved to that day or later keeps its link. Their events stay in the calendar as history.
 -- @RowVer guards against two syncs of the same account overwriting each other's change token.
@@ -17,7 +19,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_CalendarConnection_RecordSync
     @EncryptedRefreshToken VARBINARY(4000) = NULL,
     @TimeZone              NVARCHAR(64) = NULL,
     @CalendarId            NVARCHAR(1024) = NULL,
-    @LinksBefore           DATE = NULL
+    @LinksBefore           DATE = NULL,
+    @LastErrorKind         NVARCHAR(20) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -48,7 +51,8 @@ BEGIN
         LastAttemptUtc = SYSUTCDATETIME(),
         Status = @Status,
         FailedAttempts = CASE WHEN @Status = N'active' THEN 0 ELSE FailedAttempts END,
-        LastError = CASE WHEN @Status = N'active' THEN NULL ELSE LEFT(@LastError, 400) END,
+        LastError = LEFT(@LastError, 400),
+        LastErrorKind = @LastErrorKind,
         EncryptedRefreshToken = COALESCE(@EncryptedRefreshToken, EncryptedRefreshToken),
         TimeZone = COALESCE(@TimeZone, TimeZone),
         CalendarId = COALESCE(@CalendarId, CalendarId)

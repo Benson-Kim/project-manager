@@ -3,7 +3,7 @@
 -- identity must survive for audit attribution. CONFLICT on @RowVer mismatch. Admin only, never
 -- the actor themselves nor the last active Admin (usp_User_AssertAdminChange). The linked person
 -- (ADR-0083) becomes inactive as well; their work is left where it is. Their calendar links are
--- turned off, so reactivating the account does not bring them back.
+-- turned off and their calendar connections deleted, so reactivating the account brings neither back.
 -- Module: auth-and-rbac (#4).
 USE ProjectManager;
 GO
@@ -49,6 +49,7 @@ BEGIN
     WHERE UserId = @UserId AND IsDeleted = 0 AND IsActive = 1;
 
     EXEC dbo.usp_CalendarFeed_RevokeAllForUser @UserId = @UserId, @ActorUserId = @ActorUserId;
+    EXEC dbo.usp_CalendarConnection_RemoveAllForUser @UserId = @UserId, @ActorUserId = @ActorUserId;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Deactivate', N'auth.User', CAST(@UserId AS NVARCHAR(64)), @Before,

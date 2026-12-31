@@ -1,10 +1,11 @@
-import { safeErrorMeta } from "@/lib/log";
+import { failureReason } from "./failure-reason";
 import { listActiveConnections } from "./repository/calendar-connection";
 import { syncConnection } from "./sync-connection";
-import { CalendarError } from "./two-way/calendar-port";
-import { OAuthError, type FetchLike } from "./two-way/oauth-client";
+import type { FetchLike } from "./two-way/oauth-client";
 import type { CalendarSyncConfig } from "./two-way/sync-config";
 import type { TokenCipher } from "./two-way/token-crypto";
+
+export { failureReason };
 
 const MIN_TOKEN_LENGTH = 32;
 const SYNC_CONCURRENCY = 4;
@@ -15,15 +16,6 @@ export function readSyncJobToken(
 ): string | null {
   const token = env.CALENDAR_SYNC_DISPATCH_TOKEN?.trim();
   return token && token.length >= MIN_TOKEN_LENGTH ? token : null;
-}
-
-/** Our own errors carry fixed text; any other error may quote a provider or driver, so only its name and code are kept. */
-export function failureReason(reason: unknown): Record<string, string> {
-  if (reason instanceof CalendarError || reason instanceof OAuthError) {
-    return { name: reason.name, kind: reason.kind, message: reason.message };
-  }
-  const { name, code } = safeErrorMeta(reason);
-  return code ? { name, code } : { name };
 }
 
 export type SyncJobSummary = {
@@ -78,7 +70,8 @@ export async function syncAllConnections(
       if (state === "synced") summary.synced += 1;
       else if (state === "partial") summary.partial += 1;
       else if (state === "reconnect") summary.reconnect += 1;
-      else summary.notSetUp += 1;
+      else if (state === "not-set-up" || state === "elsewhere") summary.notSetUp += 1;
+      else summary.failed += 1;
     });
   }
   return summary;

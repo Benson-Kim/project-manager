@@ -1,13 +1,23 @@
+import { saveConnectedAccount } from "./connect-account";
 import type { ConnectOutcome } from "./connect-outcome";
-import { saveCalendarConnection } from "./repository/calendar-connection";
 import { calendarSyncRuntime } from "./sync-runtime";
-import { accountEmail } from "./two-way/account-email";
-import { exchangeCode, type FetchLike, OAuthError } from "./two-way/oauth-client";
+import { signedInAccount } from "./two-way/account-email";
+import type { ProviderFault } from "./two-way/fault";
+import { allowsCalendar, exchangeCode, type FetchLike, OAuthError } from "./two-way/oauth-client";
 import { openPending, type PendingAuthorization } from "./two-way/pending-authorization";
 import { personTimeZone } from "./two-way/person-time-zone";
 import { providerReady } from "./two-way/sync-config";
 
 const MAX_CODE_LENGTH = 4096;
+
+const FAULT_OUTCOMES: Readonly<Record<ProviderFault, ConnectOutcome>> = {
+  signin: "refused",
+  refused: "refused",
+  full: "unavailable",
+  setup: "not-set-up",
+  busy: "unavailable",
+  unreachable: "unavailable",
+};
 
 export type ProviderReturn = {
   cookie: string | undefined;
@@ -48,18 +58,20 @@ export async function finishCalendarConnect(
       verifier: pending.verifier,
       redirectUri: pending.redirectUri,
     });
+    // Nothing is kept and nothing revoked: a revoke would end a connection that works elsewhere.
+    if (!allowsCalendar(provider, grant)) return "no-access";
     if (!grant.refreshToken) return "refused";
-    const email = await accountEmail(deps.fetch, provider, client, grant);
-    await saveCalendarConnection(userId, {
+    const { anotherAccount } = await saveConnectedAccount(userId, cipher, {
       provider,
-      accountEmail: email,
-      sealedRefreshToken: cipher.seal(grant.refreshToken, { userId, purpose: provider }),
+      account: await signedInAccount(deps.fetch, provider, client, grant),
+      secret: grant.refreshToken,
+      clientId: client.clientId,
       calendarId: null,
       timeZone: await personTimeZone(),
     });
-    return "connected";
+    return anotherAccount ? "connected-other" : "connected";
   } catch (err) {
-    if (err instanceof OAuthError) return err.kind === "rejected" ? "refused" : "unavailable";
+    if (err instanceof OAuthError) return FAULT_OUTCOMES[err.kind];
     throw err;
   }
 }

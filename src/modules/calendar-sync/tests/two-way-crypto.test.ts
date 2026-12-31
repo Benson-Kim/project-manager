@@ -19,6 +19,15 @@ const freshKey = () => randomBytes(32);
 const owner = { userId: 7, purpose: "refresh:google" };
 
 describe("calendar token sealing", () => {
+  it("hashes a value the same way under one key, and another way under any other", () => {
+    const key = freshKey();
+    const hash = createTokenCipher(key).fingerprint("pat@example.com");
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(createTokenCipher(key).fingerprint("pat@example.com")).toBe(hash);
+    expect(createTokenCipher(key).fingerprint("sam@example.com")).not.toBe(hash);
+    expect(createTokenCipher(freshKey()).fingerprint("pat@example.com")).not.toBe(hash);
+  });
+
   it("round-trips and never stores the plain value", () => {
     const cipher = createTokenCipher(freshKey());
     const plain = randomBytes(24).toString("hex");

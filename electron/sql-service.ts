@@ -21,6 +21,7 @@ import {
   encodeCommand,
   hashFile,
   isAppDataRoot,
+  type ElevatedRun,
 } from "./elevated-setup";
 import type { Logger } from "./log";
 import { SETUP_HASHES } from "./setup-hashes";
@@ -143,38 +144,12 @@ async function checksum(
   return existsSync(source) ? hashFile(source) : undefined;
 }
 
-async function runProvisioning(
-  scriptPath: string,
-  sqlInstaller: string,
-  log: Logger,
-  beta: boolean,
-  extraArguments: readonly string[] = [],
-  packaged = defaultIsPackaged(),
-): Promise<number> {
-  const scriptHash = await checksum(PROVISION_FILE, scriptPath, packaged);
-  if (!scriptHash) {
-    throw new Error(
-      "The setup file that came with this version of Modulus cannot be checked. Reinstall Modulus, then try again.",
-    );
-  }
-  const certificatePath = path.join(path.dirname(scriptPath), PUBLISHER_FILE);
-  const certificateHash = await checksum(PUBLISHER_FILE, certificatePath, packaged);
-  const installerHash = existsSync(sqlInstaller)
-    ? await checksum(SQL_MEDIA_FILE, sqlInstaller, packaged)
-    : undefined;
-  const command = encodeCommand(
-    buildElevatedBootstrap({
-      powershell: powershellPath(),
-      script: { name: PROVISION_FILE, source: scriptPath, sha256: scriptHash },
-      certificate: certificateHash
-        ? { name: PUBLISHER_FILE, source: certificatePath, sha256: certificateHash }
-        : undefined,
-      installer: installerHash
-        ? { name: SQL_MEDIA_FILE, source: sqlInstaller, sha256: installerHash }
-        : undefined,
-      args: [...(beta ? ["-Beta"] : []), ...extraArguments],
-    }),
-  );
+const UNCHECKABLE_SETUP_FILE =
+  "The setup file that came with this version of Modulus cannot be checked. Reinstall Modulus, then try again.";
+
+/** One UAC prompt for a verified copy of a setup file; resolves with its exit code. */
+function runElevatedBootstrap(run: Omit<ElevatedRun, "powershell">): Promise<number> {
+  const command = encodeCommand(buildElevatedBootstrap({ powershell: powershellPath(), ...run }));
   const inner = `-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${command}`;
   const outer =
     "$ErrorActionPreference = 'Stop'; " +
@@ -191,8 +166,47 @@ async function runProvisioning(
     "if ($ex -is [System.ComponentModel.Win32Exception] -and $ex.NativeErrorCode -eq 1223) { exit 1223 }; " +
     "$ex = $ex.InnerException " +
     "}; throw }";
+  return elevated(outer);
+}
+
+/** Runs one setup file elevated, checked against the hash this build shipped with. */
+export async function runElevatedSetupScript(
+  name: string,
+  source: string,
+  args: readonly string[],
+  packaged = defaultIsPackaged(),
+): Promise<number> {
+  const sha256 = await checksum(name, source, packaged);
+  if (!sha256) throw new Error(UNCHECKABLE_SETUP_FILE);
+  return runElevatedBootstrap({ script: { name, source, sha256 }, args });
+}
+
+async function runProvisioning(
+  scriptPath: string,
+  sqlInstaller: string,
+  log: Logger,
+  beta: boolean,
+  extraArguments: readonly string[] = [],
+  packaged = defaultIsPackaged(),
+): Promise<number> {
+  const scriptHash = await checksum(PROVISION_FILE, scriptPath, packaged);
+  if (!scriptHash) throw new Error(UNCHECKABLE_SETUP_FILE);
+  const certificatePath = path.join(path.dirname(scriptPath), PUBLISHER_FILE);
+  const certificateHash = await checksum(PUBLISHER_FILE, certificatePath, packaged);
+  const installerHash = existsSync(sqlInstaller)
+    ? await checksum(SQL_MEDIA_FILE, sqlInstaller, packaged)
+    : undefined;
   log.info("[repair] requesting elevation for provisioning");
-  const code = await elevated(outer);
+  const code = await runElevatedBootstrap({
+    script: { name: PROVISION_FILE, source: scriptPath, sha256: scriptHash },
+    certificate: certificateHash
+      ? { name: PUBLISHER_FILE, source: certificatePath, sha256: certificateHash }
+      : undefined,
+    installer: installerHash
+      ? { name: SQL_MEDIA_FILE, source: sqlInstaller, sha256: installerHash }
+      : undefined,
+    args: [...(beta ? ["-Beta"] : []), ...extraArguments],
+  });
   if (code === ENGINE_SETUP_FILES_MISSING) {
     throw new Error(
       "This PC needs the full Modulus installer to set up its database engine. Run it once, then open Modulus again.",
@@ -223,6 +237,8 @@ const ENGINE_SETUP_FILES_MISSING = 20;
 // provision.ps1 exits with this when a setup file it was given fails a check: the SQL Server
 // media's hash or Microsoft signature, or the publisher certificate. Nothing was run.
 const SETUP_FILE_REJECTED = 22;
+
+export { ApprovalDeclinedError as ElevationDeclinedError };
 
 async function elevated(command: string): Promise<number> {
   try {

@@ -4,9 +4,11 @@ import { AppError } from "@/lib/errors";
 import { isValidTimeZone } from "@/lib/local-time";
 import type { EventLink } from "../two-way/sync-plan";
 import type { IcsWhen } from "../ics";
+import { SYNC_ERROR_KINDS, type SyncErrorKind } from "../two-way/fault";
 import type { LinkChange } from "../two-way/sync-run";
 import { CALENDAR_PROVIDERS, type CalendarProvider } from "../two-way/sync-config";
 
+/** `disconnected` rows are kept for their links and never reach the app. */
 const STATUSES = ["active", "error", "reconnect"] as const;
 export type ConnectionStatus = (typeof STATUSES)[number];
 
@@ -20,7 +22,7 @@ const summarySchema = z
     TimeZone: z.string(),
     LastSyncUtc: z.date().nullable(),
     Status: z.enum(STATUSES),
-    LastError: z.string().nullable(),
+    LastErrorKind: z.enum(SYNC_ERROR_KINDS).nullable(),
     CreatedAtUtc: z.date(),
   })
   .transform((r) => ({
@@ -30,7 +32,7 @@ const summarySchema = z
     timeZone: r.TimeZone,
     lastSync: r.LastSyncUtc?.toISOString() ?? null,
     status: r.Status,
-    lastError: r.LastError,
+    lastErrorKind: r.LastErrorKind,
     createdAt: r.CreatedAtUtc.toISOString(),
   }));
 export type CalendarConnectionSummary = z.output<typeof summarySchema>;
@@ -47,6 +49,7 @@ const forSyncSchema = z
     SyncToken: z.string().nullable(),
     Status: z.enum(STATUSES),
     RowVer: z.instanceof(Buffer),
+    ClientIdHash: z.string().nullable(),
   })
   .transform((r) => ({
     calendarConnectionId: r.CalendarConnectionId,
@@ -59,6 +62,7 @@ const forSyncSchema = z
     cursor: r.SyncToken,
     status: r.Status,
     rowVer: r.RowVer,
+    clientIdHash: r.ClientIdHash,
   }));
 export type ConnectionForSync = z.output<typeof forSyncSchema>;
 
@@ -95,15 +99,35 @@ export async function listMyCalendarConnections(
   return rows.map((row) => summarySchema.parse(row));
 }
 
-/** Stores a new or renewed connection; renewing one for another account drops its old links. */
+type AccountKey = { emailHash: string; subjectHash: string | null };
+
+/** The app calendar this account already has here, connected or disconnected. */
+export async function findAccountCalendar(
+  actorUserId: number,
+  account: AccountKey & { provider: CalendarProvider; accountEmail: string },
+): Promise<string | null> {
+  const [row] = await execProc("usp_CalendarConnection_FindCalendar", {
+    ActorUserId: actorUserId,
+    Provider: account.provider,
+    AccountEmail: account.accountEmail,
+    AccountEmailHash: account.emailHash,
+    AccountSubjectHash: account.subjectHash,
+  });
+  return row ? z.object({ CalendarId: z.string().nullable() }).parse(row).CalendarId : null;
+}
+
+/** Stores a new or renewed connection; the same account keeps its calendar and links. */
 export async function saveCalendarConnection(
   actorUserId: number,
-  input: {
+  input: AccountKey & {
     provider: CalendarProvider;
     accountEmail: string;
     sealedRefreshToken: Buffer;
+    clientIdHash: string | null;
     calendarId: string | null;
     timeZone: string;
+    /** The account connected until now, whose hash takes its address's place if it is another. */
+    replaced: { accountEmail: string; emailHash: string } | null;
   },
 ): Promise<CalendarConnectionSummary> {
   const [row] = await execProc("usp_CalendarConnection_Save", {
@@ -113,17 +137,25 @@ export async function saveCalendarConnection(
     EncryptedRefreshToken: input.sealedRefreshToken,
     CalendarId: input.calendarId,
     TimeZone: checkedZone(input.timeZone),
+    AccountEmailHash: input.emailHash,
+    AccountSubjectHash: input.subjectHash,
+    ClientIdHash: input.clientIdHash,
+    OtherAccountEmail: input.replaced?.accountEmail ?? null,
+    OtherAccountEmailHash: input.replaced?.emailHash ?? null,
   });
   return summarySchema.parse(row);
 }
 
+/** Drops the sign-in; `emailHash` then stands for the address. */
 export async function deleteCalendarConnection(
   actorUserId: number,
   calendarConnectionId: number,
+  emailHash: string | null,
 ): Promise<void> {
   await execProc("usp_CalendarConnection_Delete", {
     ActorUserId: actorUserId,
     CalendarConnectionId: calendarConnectionId,
+    AccountEmailHash: emailHash,
   });
 }
 
@@ -178,6 +210,7 @@ export async function listEventLinks(
 export async function applyLinkChanges(
   actorUserId: number,
   calendarConnectionId: number,
+  calendarId: string,
   changes: readonly LinkChange[],
 ): Promise<void> {
   if (changes.length === 0) return;
@@ -185,6 +218,7 @@ export async function applyLinkChanges(
     ActorUserId: actorUserId,
     CalendarConnectionId: calendarConnectionId,
     Changes: JSON.stringify(changes),
+    CalendarId: calendarId,
   });
 }
 
@@ -205,12 +239,18 @@ export async function setConnectionCalendar(
 
 /**
  * A sync that did not finish: moves the connection behind the others, keeping any rotated grant.
- * `failure` counts towards showing the connection as failing; null when the release, not the sync, is why.
+ * `failure` counts towards showing the connection as failing unless `counts` is false; null when the
+ * release, not the sync, is why.
  */
 export async function recordSyncAttempt(
   actorUserId: number,
   connection: Pick<ConnectionForSync, "calendarConnectionId" | "rowVer">,
-  attempt: { failure: string | null; sealedRefreshToken: Buffer | null },
+  attempt: {
+    failure: string | null;
+    errorKind?: SyncErrorKind;
+    sealedRefreshToken: Buffer | null;
+    counts?: boolean;
+  },
 ): Promise<void> {
   await execProc("usp_CalendarConnection_RecordAttempt", {
     ActorUserId: actorUserId,
@@ -218,6 +258,8 @@ export async function recordSyncAttempt(
     RowVer: connection.rowVer,
     EncryptedRefreshToken: attempt.sealedRefreshToken,
     LastError: attempt.failure,
+    ...(attempt.errorKind ? { LastErrorKind: attempt.errorKind } : {}),
+    ...(attempt.counts === false ? { Counts: false } : {}),
   });
 }
 
@@ -230,6 +272,7 @@ export async function recordSync(
     cursor: string | null;
     calendarId: string | null;
     lastError?: string | null;
+    errorKind?: SyncErrorKind | null;
     sealedRefreshToken?: Buffer | null;
     timeZone?: string | null;
     /** Links of occurrences before this day are dropped: their events stay, as history. */
@@ -247,5 +290,6 @@ export async function recordSync(
     TimeZone: result.timeZone ? checkedZone(result.timeZone) : null,
     CalendarId: result.calendarId,
     LinksBefore: result.linksBefore ?? null,
+    LastErrorKind: result.errorKind ?? null,
   });
 }

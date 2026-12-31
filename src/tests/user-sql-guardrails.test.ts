@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -79,6 +79,47 @@ describe("user procs check the actor's role themselves", () => {
       expect(revoke).toBeLessThan(source.lastIndexOf("COMMIT"));
     },
   );
+
+  it.each(["usp_User_Deactivate", "usp_User_Update"])(
+    "%s deletes the user's calendar connections in its own transaction",
+    (name) => {
+      const source = proc(name);
+      const update = source.indexOf("UPDATE auth.[User]");
+      const remove = source.indexOf("EXEC dbo.usp_CalendarConnection_RemoveAllForUser");
+      expect(remove).toBeGreaterThan(update);
+      expect(remove).toBeLessThan(source.indexOf("COMMIT;", update));
+    },
+  );
+
+  it("every proc that deactivates or deletes an account deletes its calendar connections", () => {
+    const turnsOff =
+      /UPDATE\s+auth\.\[User\]\s+SET(?:(?!\bWHERE\b)[\s\S])*?\b(?:IsActive|IsDeleted)\s*=|DELETE\s+(?:FROM\s+)?auth\.\[User\]/i;
+    const procs = join("db", "procs");
+    const found = readdirSync(procs, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".sql"))
+      .map((file) => ({ file, source: readFileSync(join(procs, file), "utf8") }))
+      .filter(({ source }) => turnsOff.test(source));
+    expect(found.map(({ file }) => file)).toEqual(
+      expect.arrayContaining([
+        join("user", "usp_User_Deactivate.sql"),
+        join("user", "usp_User_Update.sql"),
+      ]),
+    );
+    for (const { file, source } of found)
+      expect(source, file).toContain("EXEC dbo.usp_CalendarConnection_RemoveAllForUser");
+  });
+
+  it("a calendar sign-in is stored only for an account that is still active", () => {
+    const save = readFileSync(
+      join("db", "procs", "calendar-connection", "usp_CalendarConnection_Save.sql"),
+      "utf8",
+    );
+    const check = save.search(
+      /FROM auth\.\[User\] WITH \(HOLDLOCK\)\s+WHERE UserId = @ActorUserId AND IsActive = 1 AND IsDeleted = 0\)\s+THROW 50003/,
+    );
+    expect(check).toBeGreaterThan(save.indexOf("BEGIN TRAN"));
+    expect(check).toBeLessThan(save.indexOf("sp_getapplock"));
+  });
 
   it("an ordinary sign-out keeps the calendar links", () => {
     expect(proc("usp_User_BumpSessionVersion")).not.toContain("CalendarFeed");

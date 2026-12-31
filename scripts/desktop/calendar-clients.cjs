@@ -38,7 +38,15 @@ function calendarClients(env) {
     ),
   };
   if (clients.googleClientSecret && !clients.googleClientId) {
-    throw new Error("PM_CALENDAR_GOOGLE_CLIENT_SECRET is set without PM_CALENDAR_GOOGLE_CLIENT_ID.");
+    throw new Error(
+      "PM_CALENDAR_GOOGLE_CLIENT_SECRET is set without PM_CALENDAR_GOOGLE_CLIENT_ID.",
+    );
+  }
+  // Only a release is given a version. A local build may try an ID on its own.
+  if (env.PM_VERSION && clients.googleClientId && !clients.googleClientSecret) {
+    throw new Error(
+      "A release with PM_CALENDAR_GOOGLE_CLIENT_ID needs PM_CALENDAR_GOOGLE_CLIENT_SECRET.",
+    );
   }
   return clients;
 }

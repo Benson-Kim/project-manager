@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { type FetchLike, OAuthError, OUTBOUND_TIMEOUT_MS, type TokenGrant } from "./oauth-client";
+import type { SignedInAccount } from "./account-identity";
+import type { ProviderFault } from "./fault";
+import {
+  type FetchLike,
+  OAuthError,
+  oauthError,
+  OUTBOUND_TIMEOUT_MS,
+  type TokenGrant,
+} from "./oauth-client";
 import type { OAuthProvider, ProviderClient } from "./sync-config";
 
 const GOOGLE_ISSUERS = new Set(["accounts.google.com", "https://accounts.google.com"]);
@@ -7,11 +15,11 @@ const GRAPH_CALENDAR_OWNER = "https://graph.microsoft.com/v1.0/me/calendar?$sele
 const emailSchema = z.string().trim().toLowerCase().email().max(254);
 
 function unreadable(): never {
-  throw new OAuthError("rejected", "The calendar account could not be read.");
+  throw new OAuthError("refused", "The calendar account could not be read.");
 }
 
-function unavailable(): never {
-  throw new OAuthError("unavailable", "The calendar service could not be reached.");
+function fail(kind: ProviderFault): never {
+  throw oauthError(kind);
 }
 
 function checkedEmail(value: unknown): string {
@@ -24,7 +32,7 @@ function checkedEmail(value: unknown): string {
  * code and verifier, so its signature adds nothing; its audience, issuer and verified flag still
  * must match.
  */
-function googleEmail(grant: TokenGrant, client: ProviderClient): string {
+function googleAccount(grant: TokenGrant, client: ProviderClient): SignedInAccount {
   const payload = grant.idToken?.split(".")[1];
   if (!payload) unreadable();
   let claims: unknown;
@@ -34,11 +42,11 @@ function googleEmail(grant: TokenGrant, client: ProviderClient): string {
     unreadable();
   }
   if (typeof claims !== "object" || claims === null) unreadable();
-  const { aud, iss, email, email_verified: verified } = claims as Record<string, unknown>;
+  const { aud, iss, sub, email, email_verified: verified } = claims as Record<string, unknown>;
   if (aud !== client.clientId || !GOOGLE_ISSUERS.has(String(iss)) || verified !== true) {
     unreadable();
   }
-  return checkedEmail(email);
+  return { email: checkedEmail(email), subject: typeof sub === "string" && sub ? sub : null };
 }
 
 async function microsoftEmail(fetchImpl: FetchLike, grant: TokenGrant): Promise<string> {
@@ -51,9 +59,10 @@ async function microsoftEmail(fetchImpl: FetchLike, grant: TokenGrant): Promise<
       signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
     });
   } catch {
-    unavailable();
+    fail("unreachable");
   }
-  if (response.status >= 500 || response.status === 429) unavailable();
+  if (response.status === 429 || response.status === 503) fail("busy");
+  if (response.status >= 500) fail("unreachable");
   if (!response.ok) unreadable();
   const json = (await response.json().catch(() => null)) as {
     owner?: { address?: unknown };
@@ -61,12 +70,13 @@ async function microsoftEmail(fetchImpl: FetchLike, grant: TokenGrant): Promise<
   return checkedEmail(json?.owner?.address);
 }
 
-/** The address of the account that just signed in, shown beside the connection. */
-export async function accountEmail(
+/** The account that just signed in: its address is shown beside the connection. */
+export async function signedInAccount(
   fetchImpl: FetchLike,
   provider: OAuthProvider,
   client: ProviderClient,
   grant: TokenGrant,
-): Promise<string> {
-  return provider === "google" ? googleEmail(grant, client) : microsoftEmail(fetchImpl, grant);
+): Promise<SignedInAccount> {
+  if (provider === "google") return googleAccount(grant, client);
+  return { email: await microsoftEmail(fetchImpl, grant), subject: null };
 }

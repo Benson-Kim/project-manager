@@ -334,14 +334,41 @@ in its title bar (its footer shows *Version X.Y.Z*).
 - **Restore:** tray → *Restore from backup…* → verify an active Modulus Admin
   account when prompted → pick any `.bak` (also from another PC). Older backups
   are upgraded to the current schema automatically.
-- **Move to a new PC:** install there, then *Restore from backup…* with the
-  latest copy.
+- **Calendars after a restore:** the next sync writes the restored to-dos to the
+  connected calendar again. Moves and deletions made in the calendar since the
+  backup are not applied. Events of to-dos added after the backup stay in the
+  calendar: delete them there. An overdue to-do's event may keep a later date;
+  editing that event later, even only its title, then moves the to-do to that date.
+- If Modulus closes because calendar sync could not be prepared, open it again:
+  it finishes the restore before it starts.
+- **Administrator approval:** the chosen file is first copied into
+  `Backups\Staging`, which ordinary users cannot write, so it cannot be swapped
+  between the check and the restore. When this Windows user cannot write there,
+  Windows asks for an administrator once (`setup\stage-restore.ps1`, hash
+  checked like the other setup files). The copy is made only of a `.bak` on a
+  local drive, with no symbolic link or junction in its path (a volume mounted
+  into a folder is fine), whose bytes are the ones the signed-in user picked. Without the approval nothing changes.
+- **Web server login:** a backup holds the web server's database user for the
+  PC it was made on. Every restore makes that user again for this PC's login,
+  as `app_executor` only (`db\restore\map-web-login.sql`). A PC restored before
+  this was added, and showing no data: restore the same backup again.
+- **Move to a new PC:**
+  1. On the old PC, choose a backup copy folder, then *Back up now*: the folder
+     then holds the `.bak` and `Uploads`.
+  2. Copy that whole folder to the new PC: a local disk or a USB drive. A
+     network or mapped drive is refused for the restore.
+  3. Install on the new PC and sign in. Then *Restore from backup…* with the
+     latest `.bak`, using an administrator account of the **new** installation.
+     A standard Windows user needs an administrator to type their password once.
+  4. After the restore, sign in with the accounts from the old PC. The final
+     message says how many attachments have no file on this PC.
 - **Attachments are not in the `.bak`.** Their bytes live in the Uploads
   folder; the database holds only names, sizes and hashes.
   - *Restore from backup…* copies the files back after the database. It
     copies every file the Uploads folder lacks, first from `Uploads` next to
     the chosen `.bak`, then from `<backup copy folder>\Uploads`. The final
-    message says how many.
+    message says how many, and how many attachments still have no file on this
+    PC.
   - By hand (e.g. attachments were still off when you restored): copy
     `<backup copy folder>\Uploads` into `%ProgramData%\Project Manager\Uploads`,
     keeping the `ab\cd\` folders.

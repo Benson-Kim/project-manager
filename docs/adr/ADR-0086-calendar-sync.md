@@ -1,6 +1,7 @@
 # ADR-0086: Calendar Sync with Google, Outlook and Phone Calendars
 
-- Status: Accepted (USER approved 2026-12-10); amended 2026-12-15 and 2026-12-16, see sections 5 and 6
+- Status: Accepted (USER approved 2026-12-10); amended 2026-12-15, 2026-12-16 and 2026-12-31, see
+  sections 5, 6, 7 and 8
 - Date: 2026-12-10
 - Modules: `todo-items`, `calendar-sync` (new), `settings`, desktop shell
 - Builds on: ADR-0021, ADR-0032, ADR-0059, ADR-0077, ADR-0080, ADR-0089
@@ -56,7 +57,8 @@ Facts that shape the design:
 - The refresh token is encrypted with AES-256-GCM before it reaches the database. The key is: on
   the desktop, a random key sealed with Electron `safeStorage` (DPAPI) in the user's profile and
   handed to Next at launch like the other secrets; on the server, `CALENDAR_TOKEN_KEY` from the
-  environment. Disconnecting revokes the token at the provider and deletes the row.
+  environment. Disconnecting revokes the token at the provider, where it offers that, and removes
+  our copy; the connection itself is kept (section 7).
 
 ### 2.3 What goes out
 
@@ -213,3 +215,33 @@ and takes a reply only at the name its sign-in used. A port that another program
 passed over, since a browser may try that address first.
 
 What to register is in [calendar-sync.md](../calendar-sync.md).
+
+## 7. Amendment 2026-12-31: what Disconnect keeps
+
+Deleting the row also deleted the event links, so connecting the same account again made every event
+a second time. Disconnect now ends the sign-in and keeps what is needed to find those events.
+
+- **Removed:** the stored token or app-specific password, the change token, the last error, the hash of
+  the client ID, and the account's readable address.
+- **Kept:** the row, with status `disconnected`, the provider, the app calendar's ID, the time zone, the
+  event links, and keyed hashes of the Google account ID and of the address. The hashes need the token
+  key, so the database alone cannot confirm a guessed address. A row from before this amendment that
+  was replaced by another account without a matching hash keeps its address.
+- **For how long:** without expiry while the account is active (section 8). Connecting the same
+  account again takes the row back into use; a different calendar for it drops the old links. Audit
+  entries keep the address, as before.
+
+Each account of a provider has its own row, and at most one of a person's rows per provider is not
+disconnected. Nothing reads a disconnected row as a connection. After reconnecting, the app's version
+wins, as after a restore, with the same limit for overdue to-dos
+([calendar-sync.md](../calendar-sync.md), "Connecting again").
+
+## 8. Amendment 2026-12-31: accounts that are turned off
+
+Deactivating an account deletes all of its connections, disconnected ones too, with their sign-ins,
+account hashes and event links. Events already in the calendar stay. Access is not revoked at the
+provider: a revoke would end other sign-ins of the same calendar account, and the database cannot
+call the provider. Signing in is refused for an inactive account.
+
+A password change or reset keeps calendars connected; the accepted risk is that someone who knew the
+password may have connected a calendar, which deactivating the account removes.

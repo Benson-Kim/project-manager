@@ -65,6 +65,7 @@ import { bpmn, diagramsMessages, markup, whiteboard } from "./messages/diagrams"
 import { mentions, notes, notesMessages, pageTemplates, richText, sticky } from "./messages/notes";
 import { governance, governanceMessages, transfer } from "./messages/governance";
 import { adminMessages, crossLinks, search, settings } from "./messages/admin";
+import { calendarConnect, calendarDesktop, calendarSyncFaults } from "./messages/calendar";
 
 export const messages = {
   app,
@@ -88,6 +89,9 @@ export const messages = {
   dailyActivities,
   attachments,
   calendarSync,
+  calendarSyncFaults,
+  calendarConnect,
+  calendarDesktop,
   people,
   todoItems,
   boards,

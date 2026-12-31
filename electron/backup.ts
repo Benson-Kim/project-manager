@@ -4,8 +4,10 @@ import fs from "fs/promises";
 import path from "path";
 import { messages } from "../src/lib/messages";
 import { isNetworkPath } from "./backup-folder";
+import { isRemoteDriveWin32 } from "./local-path-win";
 import { connect, quoteName, sql, type DbTarget } from "./db";
 import type { Logger } from "./log";
+import { hashFile } from "./elevated-setup";
 import { mirrorUploads } from "./uploads-mirror";
 
 /**
@@ -42,15 +44,20 @@ export interface BackupResult {
   bytes: number;
 }
 
+const CALENDAR_MARK_SCRIPT = ["restore", "mark-calendar-links.sql"];
+const WEB_LOGIN_SCRIPT = ["restore", "map-web-login.sql"];
 const BAK = /\.bak$/i;
 const STALE_TEMP_MS = 60 * 60_000;
 const STALE_TEMP_RE = /\.(?:partial|tmp)$/i;
+const DRIVE_CHECK_TIMEOUT_MS = 15_000;
+
+class LinkRefusedError extends Error {}
 
 async function assertNotSymlink(target: string): Promise<void> {
   try {
     const stat = await fs.lstat(target);
     if (stat.isSymbolicLink()) {
-      throw new Error(`Refusing symbolic link at ${target}`);
+      throw new LinkRefusedError(`Refusing symbolic link at ${target}`);
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
@@ -70,9 +77,8 @@ async function assertNoSymlinkAncestors(dir: string): Promise<void> {
 
 async function assertRegularNonSymlinkFile(file: string): Promise<void> {
   const stat = await fs.lstat(file);
-  if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new Error(`Refusing symbolic link or non-regular file at ${file}`);
-  }
+  if (stat.isSymbolicLink()) throw new LinkRefusedError(`Refusing symbolic link at ${file}`);
+  if (!stat.isFile()) throw new Error(`Refusing non-regular file at ${file}`);
 }
 
 async function cleanStaleTempFiles(dir: string, log: Logger): Promise<void> {
@@ -302,13 +308,14 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
   }
 }
 
-/** Newest backup of this database in `dir`, or null. */
+/** Newest backup of this database in `dir`, of one kind when asked, or null. */
 export async function latestBackup(
   dir: string,
   database: string,
+  kind?: BackupKind,
 ): Promise<{ file: string; time: Date } | null> {
   const files = await listBackups(dir, database);
-  return files[0] ?? null;
+  return files.find((f) => !kind || f.file.endsWith(`_${kind}.bak`)) ?? null;
 }
 
 async function listBackups(dir: string, database: string) {
@@ -347,41 +354,243 @@ async function prune(dir: string, database: string, keep: number, log: Logger) {
 }
 
 /**
+ * The data is back but the database is still closed to the app's login: nothing may sync until
+ * finishInterruptedRestore has run.
+ */
+export class UnfinishedRestoreError extends Error {
+  constructor(cause: unknown) {
+    super(messages.desktopBackup.restoreUnfinished, { cause });
+    this.name = "UnfinishedRestoreError";
+  }
+}
+
+interface RestoreScripts {
+  mark: string;
+  /** Absent when the web server signs in with the app's own login: nothing to map then. */
+  webLogin?: { name: string; script: string };
+}
+
+export interface RestoreTarget {
+  target: DbTarget;
+  dbDir: string;
+  /** machine.json's sqlWeb.user. */
+  webLogin?: string;
+  log: Logger;
+}
+
+async function readRestoreScripts(opts: RestoreTarget): Promise<RestoreScripts> {
+  const read = (file: string[]) => fs.readFile(path.join(opts.dbDir, ...file), "utf8");
+  const mark = await read(CALENDAR_MARK_SCRIPT);
+  const name = opts.webLogin;
+  if (!name || name.toLowerCase() === opts.target.user.toLowerCase()) return { mark };
+  return { mark, webLogin: { name, script: await read(WEB_LOGIN_SCRIPT) } };
+}
+
+async function openRestored(
+  pool: sql.ConnectionPool,
+  database: string,
+  scripts: RestoreScripts,
+  log: Logger,
+): Promise<void> {
+  const db = quoteName(database);
+  const run = `EXEC ${db}.sys.sp_executesql @script`;
+  try {
+    await pool.request().input("script", sql.NVarChar, scripts.mark).batch(run);
+    if (scripts.webLogin) {
+      await pool
+        .request()
+        .input("script", sql.NVarChar, scripts.webLogin.script)
+        .input("login", sql.NVarChar, scripts.webLogin.name)
+        .batch(`${run}, N'@login sysname', @login = @login`);
+    }
+    await pool.request().batch(`ALTER DATABASE ${db} SET MULTI_USER`);
+  } catch (err) {
+    log.error("[restore] the restored database could not be opened to the app", err);
+    throw new UnfinishedRestoreError(err);
+  }
+}
+
+/**
+ * A restore leaves the database in RESTRICTED_USER until its calendar links are marked and the web
+ * login is mapped. One cut short there is finished here, before the app server starts. True when
+ * there was one to finish.
+ */
+export async function finishInterruptedRestore(opts: RestoreTarget): Promise<boolean> {
+  const { target, log } = opts;
+  const pool = await connect(target, "master", 1);
+  try {
+    const pending = await pool
+      .request()
+      .input("db", sql.NVarChar, target.database)
+      .query(
+        "SELECT 1 AS pending FROM sys.databases WHERE name = @db AND state_desc = N'ONLINE' AND user_access_desc = N'RESTRICTED_USER'",
+      );
+    if (pending.recordset.length === 0) return false;
+    log.warn(`[restore] finishing the restore of ${target.database}`);
+    try {
+      const scripts = await readRestoreScripts(opts);
+      await withBackupAppLock(pool, () => openRestored(pool, target.database, scripts, log));
+      return true;
+    } catch (err) {
+      if (err instanceof UnfinishedRestoreError) throw err;
+      log.error("[restore] the restore could not be finished", err);
+      throw new UnfinishedRestoreError(err);
+    }
+  } finally {
+    await pool.close();
+  }
+}
+
+/**
+ * Whether the app server may start again after a restore threw. Not when the data turns out to
+ * have been replaced (a lost reply hides that), nor when that cannot be told: only start-up, which
+ * also upgrades an older schema, may open it then.
+ */
+export async function canServeAfterFailedRestore(
+  error: unknown,
+  opts: RestoreTarget,
+): Promise<boolean> {
+  if (error instanceof UnfinishedRestoreError) return false;
+  try {
+    return !(await finishInterruptedRestore(opts));
+  } catch (err) {
+    opts.log.error("[restore] the state of the database could not be settled", err);
+    return false;
+  }
+}
+
+export interface StageRequest {
+  source: string;
+  /** Of the file as this user read it: the elevated copy keeps nothing else. */
+  sha256: string;
+  backupDir: string;
+  /** File name to create in <backupDir>\Staging. */
+  name: string;
+}
+
+/** Copies with administrator rights and resolves to what removes the copy again. */
+export type StageElevated = (request: StageRequest) => Promise<() => Promise<void>>;
+
+export interface StagedBackup {
+  file: string;
+  dispose(): Promise<void>;
+}
+
+const NEEDS_ADMINISTRATOR =
+  "Restoring a backup requires Windows administrator access to the protected backup staging folder.";
+
+function isAccessDenied(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  return code === "EACCES" || code === "EPERM";
+}
+
+const onRemoteDrive = (driveRoot: string) => isRemoteDriveWin32(driveRoot, DRIVE_CHECK_TIMEOUT_MS);
+
+/** A network path, or a mapped drive. Asked before the file is touched. */
+export async function isRemoteBackup(file: string, isRemote = onRemoteDrive): Promise<boolean> {
+  return isNetworkPath(file) || isRemote(path.parse(path.resolve(file)).root);
+}
+
+async function assertPickedBackup(bakFile: string): Promise<void> {
+  try {
+    await assertNoSymlinkAncestors(path.dirname(bakFile));
+    await assertRegularNonSymlinkFile(bakFile);
+  } catch (err) {
+    if (err instanceof LinkRefusedError) throw new Error(messages.desktopBackup.restoreLinked);
+    throw err;
+  }
+}
+
+/** Runs `work` on the staged copy and removes it before the caller's lock is released. */
+export async function withStagedBackup<T>(
+  stage: () => Promise<StagedBackup>,
+  work: (staged: StagedBackup) => Promise<T>,
+): Promise<T> {
+  const staged = await stage();
+  try {
+    return await work(staged);
+  } finally {
+    await staged.dispose();
+  }
+}
+
+/**
+ * Copies the picked backup into <backupDir>\Staging, which ordinary users cannot write, so the
+ * file cannot be swapped between VERIFYONLY and RESTORE. Changes nothing else.
+ */
+export async function stageBackup(
+  bakFile: string,
+  opts: {
+    backupDir: string;
+    log: Logger;
+    elevate?: StageElevated;
+    isRemoteDrive?: (driveRoot: string) => Promise<boolean>;
+  },
+): Promise<StagedBackup> {
+  const { log, elevate } = opts;
+  // A mapped drive is only refused where approval could be asked for: SQL Server never reads it.
+  const remote = elevate
+    ? await isRemoteBackup(bakFile, opts.isRemoteDrive)
+    : isNetworkPath(bakFile);
+  if (remote) throw new Error(messages.desktopBackup.restoreFromNetwork);
+  await assertPickedBackup(bakFile);
+  await assertNoSymlinkAncestors(opts.backupDir);
+  const stagingDir = path.join(opts.backupDir, "Staging");
+  await assertNoSymlinkAncestors(stagingDir);
+  // Already there on an installed PC, where an ordinary user may not create anything beside it.
+  await fs.mkdir(stagingDir, { recursive: true }).catch((err) => {
+    if (!isAccessDenied(err)) throw err;
+  });
+  await fs.lstat(stagingDir).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") throw new Error(messages.desktopBackup.restoreFolderMissing);
+  });
+  await assertNoSymlinkAncestors(stagingDir);
+  await cleanStaleTempFiles(stagingDir, log);
+
+  const name = `restore-source_${randomBytes(12).toString("hex")}.bak.tmp`;
+  const file = path.join(stagingDir, name);
+  let remove = () => fs.unlink(file);
+  try {
+    await copyFileExclusive(bakFile, file);
+  } catch (err) {
+    if (!isAccessDenied(err)) throw err;
+    if (!elevate) throw new Error(NEEDS_ADMINISTRATOR);
+    remove = await elevate({
+      source: path.resolve(bakFile),
+      sha256: await hashFile(bakFile),
+      backupDir: opts.backupDir,
+      name,
+    });
+  }
+  return {
+    file,
+    dispose: () =>
+      remove().catch((err) => {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+          log.warn(`[restore] could not remove the staged copy ${file}: ${String(err)}`);
+        }
+      }),
+  };
+}
+
+/**
  * Replace the database with the contents of `bakFile`. The caller must stop
  * the app server first. Works for backups from another PC too: data/log
  * files are relocated onto this instance's paths.
  */
 export async function restoreDatabase(
   bakFile: string,
-  opts: { target: DbTarget; backupDir: string; log: Logger },
+  opts: RestoreTarget & {
+    backupDir: string;
+    /** Already staged by the caller, who then disposes of it. */
+    staged?: StagedBackup;
+    elevate?: StageElevated;
+  },
 ): Promise<void> {
   const { target, log } = opts;
-  if (isNetworkPath(bakFile)) {
-    throw new Error(messages.desktopBackup.restoreFromNetwork);
-  }
-  await assertNoSymlinkAncestors(path.dirname(bakFile));
-  await assertRegularNonSymlinkFile(bakFile);
-  await assertNoSymlinkAncestors(opts.backupDir);
-  const stagingDir = path.join(opts.backupDir, "Staging");
-  await assertNoSymlinkAncestors(stagingDir);
-  await fs.mkdir(stagingDir, { recursive: true });
-  await assertNoSymlinkAncestors(stagingDir);
-  await cleanStaleTempFiles(stagingDir, log);
-
-  // Stage into the admin/SQL-service-only Staging subdirectory to prevent TOCTOU swaps
-  // on external files or shared folders between VERIFYONLY and RESTORE DATABASE.
-  const source = path.join(stagingDir, `restore-source_${randomBytes(12).toString("hex")}.bak.tmp`);
-  try {
-    await copyFileExclusive(bakFile, source);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | undefined)?.code;
-    if (code === "EACCES" || code === "EPERM") {
-      throw new Error(
-        "Restoring a backup requires Windows administrator access to the protected backup staging folder.",
-      );
-    }
-    throw err;
-  }
+  const scripts = await readRestoreScripts(opts);
+  const staged = opts.staged ?? (await stageBackup(bakFile, opts));
+  const source = staged.file;
 
   const db = quoteName(target.database);
   const pool = await connect(target, "master", 1); // one connection: SINGLE_USER must be ours
@@ -452,6 +661,14 @@ export async function restoreDatabase(
 
       log.info(`[restore] restoring ${target.database} from ${bakFile}`);
       const exists = currentData.length > 0;
+      const before = await pool
+        .request()
+        .input("db", sql.NVarChar, target.database)
+        .query<{ access: string }>(
+          "SELECT user_access_desc AS access FROM sys.databases WHERE name = @db",
+        );
+      const accessIfNotReplaced =
+        before.recordset[0]?.access === "RESTRICTED_USER" ? "RESTRICTED_USER" : "MULTI_USER";
       if (exists) {
         // Only switch to SINGLE_USER when the database is ONLINE; a database left in RESTORING
         // by a previous interrupted restore must be overwritten directly (avoids SQL Error 927).
@@ -463,29 +680,31 @@ export async function restoreDatabase(
               `ALTER DATABASE ${db} SET SINGLE_USER WITH ROLLBACK IMMEDIATE`,
           );
       }
+      let replaced = false;
       try {
         await request.batch(
-          `RESTORE DATABASE ${db} FROM DISK = @src WITH REPLACE, RECOVERY, ${moves.join(", ")}`,
+          `RESTORE DATABASE ${db} FROM DISK = @src WITH REPLACE, RECOVERY, RESTRICTED_USER, ${moves.join(", ")}`,
         );
+        replaced = true;
       } finally {
+        const access = replaced ? "RESTRICTED_USER" : accessIfNotReplaced;
         try {
           await pool
             .request()
             .input("db", sql.NVarChar, target.database)
             .batch(
-              `IF DB_ID(@db) IS NOT NULL AND EXISTS (SELECT 1 FROM sys.databases WHERE database_id = DB_ID(@db) AND state_desc = N'ONLINE') ` +
-                `ALTER DATABASE ${db} SET MULTI_USER`,
+              `IF DB_ID(@db) IS NOT NULL AND EXISTS (SELECT 1 FROM sys.databases WHERE database_id = DB_ID(@db) AND state_desc = N'ONLINE' AND user_access_desc = N'SINGLE_USER') ` +
+                `ALTER DATABASE ${db} SET ${access}`,
             );
         } catch (multiErr) {
-          log.warn(
-            `[restore] could not return ${target.database} to MULTI_USER: ${String(multiErr)}`,
-          );
+          log.warn(`[restore] could not set ${target.database} to ${access}: ${String(multiErr)}`);
         }
       }
+      await openRestored(pool, target.database, scripts, log);
       log.info("[restore] done");
     });
   } finally {
     await pool.close();
-    await fs.unlink(source).catch(() => undefined);
+    if (!opts.staged) await staged.dispose();
   }
 }

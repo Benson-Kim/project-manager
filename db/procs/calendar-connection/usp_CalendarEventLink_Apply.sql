@@ -4,13 +4,17 @@
 -- adds or replaces it. A to-do that does not exist rejects the whole batch, and so does a link to a
 -- to-do the sync would not show the actor: deleted, unreadable, or one they neither created nor are
 -- assigned to (the @OnlyMine rule of usp_Todo_ListCalendar).
--- Access: own rows only. THROW 50001 NOT_FOUND, 50003 FORBIDDEN_ROW, 50004 VALIDATION.
+-- @CalendarId is the app calendar the events are in. The batch is refused when the connection has
+-- another one by now. One disconnected meanwhile still takes it: its calendar is the same, and a
+-- link not kept would leave an event nothing can reach.
+-- Access: own rows only. THROW 50001 NOT_FOUND, 50003 FORBIDDEN_ROW, 50004 VALIDATION, 50002 CONFLICT.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_CalendarEventLink_Apply
     @ActorUserId          INT,
     @CalendarConnectionId INT,
-    @Changes              NVARCHAR(MAX)
+    @Changes              NVARCHAR(MAX),
+    @CalendarId           NVARCHAR(1024)
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -37,13 +41,16 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @OwnerId INT = (
-        SELECT UserId FROM app.CalendarConnection WITH (UPDLOCK, HOLDLOCK)
-        WHERE CalendarConnectionId = @CalendarConnectionId);
+    DECLARE @OwnerId INT, @StoredCalendarId NVARCHAR(1024);
+    SELECT @OwnerId = UserId, @StoredCalendarId = CalendarId
+    FROM app.CalendarConnection WITH (UPDLOCK, HOLDLOCK)
+    WHERE CalendarConnectionId = @CalendarConnectionId;
     IF @OwnerId IS NULL
         THROW 50001, N'NOT_FOUND:Calendar connection not found', 1;
     IF @OwnerId <> @ActorUserId
         THROW 50003, N'FORBIDDEN_ROW:You can only sync your own calendar', 1;
+    IF @StoredCalendarId IS NULL OR @CalendarId IS NULL OR @StoredCalendarId <> @CalendarId
+        THROW 50002, N'CONFLICT:The calendar was changed while it was being synced', 1;
 
     IF EXISTS (SELECT 1 FROM @Rows r WHERE r.Remove = 0)
     BEGIN

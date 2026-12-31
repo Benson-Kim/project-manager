@@ -180,6 +180,31 @@ export const desktopBackup = {
   notFound: "The folder was not found. Connect its drive, or choose another folder.",
   notCopying: "Backups are not being copied yet. Choose a backup copy folder in the tray menu.",
   restoreFromNetwork: "Copy the backup to this PC first, then restore it.",
+  restoreMayAsk: "Windows may ask for an administrator to approve copying the backup.",
+  restoreNeedsAdmin: "Restoring needs a Windows administrator to approve it. Nothing was changed.",
+  restoreLinked: "The backup is reached through a link. Copy it to this PC, then restore it.",
+  restoreFileChanged: "The backup file changed while it was being copied. Nothing was changed.",
+  restoreFolderMissing:
+    "The protected restore folder is not set up. Run the Modulus installer again.",
+  restoreBusy: "A restore is already in progress.",
+  restoreCopying: "Checking and copying the backup. This can take a few minutes.",
+  restoreNotABackup: "Choose a .bak file on this PC. Nothing was changed.",
+  restoreCopyFailed: "The backup could not be copied for restoring. Nothing was changed.",
+  restoreSetupChanged: "A setup file of Modulus has changed. Reinstall Modulus, then restore.",
+  attachmentsAllHere: "Every attachment has a file on this PC.",
+  attachmentsMissing: (count: number) =>
+    count === 1
+      ? "1 attachment has no file on this PC."
+      : `${count} attachments have no file on this PC.`,
+  attachmentsUnchecked: "The attachment files could not be checked.",
+  restoreUnfinished: "Modulus must close and check your data. Open it again.",
+  unfinishedTitle: "Restore not finished",
+  unfinished: "Modulus cannot open until the restore is finished.",
+  unfinishedSteps: "Choose Try again. If that fails, choose Repair connection.",
+  unfinishedSafetyCopy: "The newest safety copy of your data is saved here:",
+  unfinishedSendLog: "If it still does not open, send this log file to support:",
+  tryAgain: "Try again",
+  quit: "Close",
   openFolder: "Open folder",
   close: "OK",
 } as const;

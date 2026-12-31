@@ -5,6 +5,8 @@ import {
   CALENDAR_NAME,
   type CalendarPort,
   CalendarError,
+  type CalendarErrorKind,
+  calendarError,
   errorFor,
   ignoreMissing,
   isGone,
@@ -14,6 +16,7 @@ import {
   type RemoteChange,
   type SavedEvent,
 } from "./calendar-port";
+import { retryAfterMs } from "./fault";
 import { type FetchLike, OUTBOUND_TIMEOUT_MS } from "./oauth-client";
 import { knownTimeZone, wallToInstant } from "./wall-clock";
 
@@ -24,20 +27,25 @@ const NS = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"';
 
 export type IcloudCredentials = { appleId: string; appPassword: string };
 
-const outside = () => new CalendarError("rejected", "The calendar pointed outside iCloud.");
+const outside = (kind: CalendarErrorKind = "unreachable") =>
+  new CalendarError(kind, "The calendar pointed outside iCloud.");
 
 /** Only https on an icloud.com host, on the default port, with no user info. */
-export function icloudUrl(link: string, base: string = ICLOUD_ORIGIN): URL {
+export function icloudUrl(
+  link: string,
+  base: string = ICLOUD_ORIGIN,
+  kind?: CalendarErrorKind,
+): URL {
   let url: URL;
   try {
     url = new URL(link, base);
   } catch {
-    throw outside();
+    throw outside(kind);
   }
   const host = url.hostname.toLowerCase();
   const icloud = host === "icloud.com" || host.endsWith(".icloud.com");
   if (url.protocol !== "https:" || url.port !== "" || url.username || url.password || !icloud)
-    throw outside();
+    throw outside(kind);
   url.hash = "";
   return url;
 }
@@ -96,7 +104,13 @@ function instantOf(line: Line, timeZone: string): string | null {
   if (match[4] === "Z") return `${wall}:00.000Z`;
   const named = /TZID="?([^";:]+)"?/.exec(line.params)?.[1];
   const zone = named === undefined ? timeZone : knownTimeZone(named);
-  return zone ? wallToInstant(wall, zone) : null;
+  if (!zone) return null;
+  try {
+    return wallToInstant(wall, zone);
+  } catch (error) {
+    if (error instanceof CalendarError) return null;
+    throw error;
+  }
 }
 
 function whenOf(event: string, timeZone: string): IcsWhen | null {
@@ -179,28 +193,24 @@ export function icloudCalendar(
           signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
         });
       } catch {
-        throw new CalendarError("unavailable", "iCloud could not be reached.");
+        throw calendarError("unreachable");
       }
       if (REDIRECTS.has(response.status)) {
         url = icloudUrl(response.headers.get("location") ?? "", url.href);
         continue;
       }
       const text = await response.text().catch(() => "");
-      if (response.status === 401) {
-        throw new CalendarError(
-          "rejected",
-          "iCloud did not accept the Apple ID or app-specific password.",
-        );
-      }
       if (!response.ok) {
         if (/valid-sync-token/i.test(text))
           throw new CalendarError("cursor-expired", "iCloud asked for a full read.");
         // CalDAV answers 409 when the calendar an event goes into is not there.
-        throw errorFor(response.status === 409 ? 404 : response.status);
+        throw errorFor(response.status === 409 ? 404 : response.status, {
+          retryAfterMs: retryAfterMs(response.headers.get("retry-after")),
+        });
       }
       return { response, url, text };
     }
-    throw new CalendarError("rejected", "iCloud redirected too many times.");
+    throw new CalendarError("unreachable", "iCloud redirected too many times.");
   }
 
   async function findHome(): Promise<URL> {
@@ -212,7 +222,7 @@ export function icloudCalendar(
     });
     const principalHref = hrefIn(root.text, "current-user-principal");
     if (!principalHref)
-      throw new CalendarError("unavailable", "iCloud did not name the account's calendars.");
+      throw new CalendarError("unreachable", "iCloud did not name the account's calendars.");
     const principal = await dav({
       method: "PROPFIND",
       url: icloudUrl(principalHref, root.url.href),
@@ -221,7 +231,7 @@ export function icloudCalendar(
     });
     const homeHref = hrefIn(principal.text, "calendar-home-set");
     if (!homeHref)
-      throw new CalendarError("unavailable", "iCloud did not name the account's calendars.");
+      throw new CalendarError("unreachable", "iCloud did not name the account's calendars.");
     return icloudUrl(homeHref, principal.url.href);
   }
 
@@ -233,9 +243,9 @@ export function icloudCalendar(
 
   function within(calendarId: string, link: string): URL {
     const calendar = icloudUrl(calendarId);
-    const url = icloudUrl(link, calendar.href);
+    const url = icloudUrl(link, calendar.href, "item");
     if (url.origin !== calendar.origin || !url.pathname.startsWith(calendar.pathname))
-      throw outside();
+      throw outside("item");
     return url;
   }
 
@@ -313,11 +323,15 @@ export function icloudCalendar(
         }
         const next = first(answer.text, "sync-token");
         if (next === null)
-          throw new CalendarError("unavailable", "iCloud did not send a sync token.");
+          throw new CalendarError("unreachable", "iCloud did not send a sync token.");
         token = decodeXml(next).trim();
         if (!truncated) return { changes, cursor: token, full: cursor === null };
       }
-      throw new CalendarError("unavailable", "iCloud sent more changes than one sync can read.");
+      // Read afresh rather than be stuck behind a cursor whose changes no longer fit.
+      throw new CalendarError(
+        cursor === null ? "unreachable" : "cursor-expired",
+        "iCloud sent more changes than one sync can read.",
+      );
     },
 
     async readEvent(calendarId, eventId) {
