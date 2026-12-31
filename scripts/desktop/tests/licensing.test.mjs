@@ -3,13 +3,13 @@ import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { licensingConfig } = require("../licensing.cjs");
+const { licensingConfig, clientLicensing, readClientLicensing } = require("../licensing.cjs");
 
 const pair = generateKeyPairSync("ed25519");
 const publicKey = pair.publicKey.export({ format: "der", type: "spki" }).toString("base64url");
 const privateKey = pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64url");
 const keys = JSON.stringify({ k1: publicKey });
-const url = "https://licence.example.test/";
+const url = "https://licence.modulus.internal/";
 
 describe("licensingConfig", () => {
   it("is off by default", () => {
@@ -71,5 +71,30 @@ describe("licensingConfig", () => {
     "licence.example.test",
   ])("rejects a service address that is not plain https: %s", (value) => {
     expect(() => licensingConfig({ PM_LICENCE_SERVICE_URL: value })).toThrow(/PM_LICENCE_SERVICE_URL/);
+  });
+
+  it.each([
+    "https://localhost/",
+    "https://api.localhost:8787/",
+    "https://127.0.0.1/",
+    "https://[::1]/",
+    "https://licence.example.test/",
+    "https://licence.example/",
+    "https://licence.example.com./",
+  ])("refuses an enforcing build whose service is not a real one: %s", (value) => {
+    expect(() =>
+      licensingConfig({ PM_LICENSING: "enforce", PM_LICENCE_PUBLIC_KEYS: keys, PM_LICENCE_SERVICE_URL: value }),
+    ).toThrow("must name a real service");
+    expect(licensingConfig({ PM_LICENCE_SERVICE_URL: value }).enforce).toBe(false);
+  });
+});
+
+describe("release-licensing.json", () => {
+  it("keeps licensing off in normal builds until a commit turns it on", () => {
+    expect(readClientLicensing()).toBe("off");
+  });
+
+  it.each(['{"client":"Enforce"}', '{"client":true}', "{}", "null", "not json"])("refuses %s", (text) => {
+    expect(() => clientLicensing(text)).toThrow("release-licensing.json");
   });
 });

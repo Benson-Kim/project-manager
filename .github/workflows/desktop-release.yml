@@ -47,6 +47,9 @@ jobs:
 
       - name: Plan release
         id: plan
+        env:
+          # The run fails here when this and scripts/desktop/release-licensing.json disagree.
+          PM_LICENSING: ${{ vars.PM_LICENSING }}
         run: node scripts/desktop/release.mjs plan
 
       - name: Install dependencies
@@ -68,7 +71,8 @@ jobs:
         if: steps.plan.outputs.skip != 'true'
         env:
           PM_VERSION: ${{ steps.plan.outputs.version }}
-          # Licensing: "enforce" needs both public values below; empty builds without licensing.
+          # Licensing: "enforce" needs release-licensing.json to say "enforce" and both public
+          # values below; empty builds without licensing.
           PM_LICENSING: ${{ vars.PM_LICENSING }}
           PM_LICENCE_PUBLIC_KEYS: ${{ vars.PM_LICENCE_PUBLIC_KEYS }}
           PM_LICENCE_SERVICE_URL: ${{ vars.PM_LICENCE_SERVICE_URL }}

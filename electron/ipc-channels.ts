@@ -12,6 +12,8 @@ export const LICENCE_APP_CHANNELS = {
   summary: "licence-app:summary",
   open: "licence-app:open",
   changed: "licence-app:changed",
+  /** Tells the Licence window whether to show activation or feedback. */
+  view: "licence-app:view",
 } as const;
 
 export const LICENCE_CHANNELS = {
@@ -21,6 +23,7 @@ export const LICENCE_CHANNELS = {
   redeem: "licence:redeem",
   reconnect: "licence:reconnect",
   buy: "licence:buy",
+  noticeAccepted: "licence:notice-accepted",
   feedbackSend: "feedback:send",
   feedbackConsent: "feedback:consent",
 } as const;

@@ -22,7 +22,6 @@ export const createCalendarFeedAction = action({
   name: "calendar-sync.createFeed",
   schema: noInput,
   permission: "todo-items:read",
-  licence: "read",
   handler: async (_input, ctx) => {
     const origin = publicOrigin();
     if (origin === null) throw new AppError("VALIDATION", messages.calendarSync.feed.unavailable);

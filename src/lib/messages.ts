@@ -66,6 +66,7 @@ import { mentions, notes, notesMessages, pageTemplates, richText, sticky } from 
 import { governance, governanceMessages, transfer } from "./messages/governance";
 import { adminMessages, crossLinks, search, settings } from "./messages/admin";
 import { calendarConnect, calendarDesktop, calendarSyncFaults } from "./messages/calendar";
+import { desktopLicence } from "./messages/licence";
 
 export const messages = {
   app,
@@ -140,6 +141,7 @@ export const messages = {
   conflictRecovery,
   projectTemplates,
   clientAttachments,
+  desktopLicence,
 } as const;
 
 export {

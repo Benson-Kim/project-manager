@@ -44,6 +44,7 @@ export interface NextServerOptions {
     publicKeys: string;
     markKey: string;
     userKey?: string;
+    kept?: boolean;
   };
   /** Per-launch 256-bit shared token checked by the local bootstrap HTTP guard. */
   desktopToken?: string;
@@ -152,6 +153,7 @@ export function nextServerEnv(
     PM_LICENCE_MARK_KEY: opts.licence?.markKey ?? "",
     PM_LICENCE_MACHINE: opts.licence?.machineHash ?? "",
     PM_LICENCE_USER_KEY: opts.licence?.userKey ?? "",
+    PM_LICENCE_KEPT: opts.licence?.kept ? "1" : "",
   };
 }
 

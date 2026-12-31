@@ -20,11 +20,16 @@ import {
   type SignedDocument,
 } from "./policy";
 import type { ConsentChoice } from "./consent";
+import { judgeKept, type KeptMark } from "./kept";
+import type { SupportRef } from "./licence-text";
 import { LicenceServiceError } from "./service-client";
 import { thisHost, type LicenceState, type StateStore } from "./state-file";
 
 export const CHECK_IN_EVERY = 6 * 60 * 60 * 1000;
 export const MARK_EVERY = 5 * 60 * 1000;
+
+/** Enough of an ID for support to find it, and no more. */
+const REFERENCE_LENGTH = 8;
 
 const RANK: Record<LicenceKind, number> = { trial: 0, free: 1, full: 2 };
 
@@ -64,6 +69,8 @@ export interface ManagerDeps {
   store: StateStore;
   mirror: LicenceMirror | null;
   service: LicenceService | null;
+  /** Null or left out where earlier use gives nothing, as in a beta build. */
+  kept?: KeptMark | null;
   log?: { warn(message: string): void };
   wall?: () => number;
   monotonic?: () => number;
@@ -76,7 +83,18 @@ export class LicenceManager {
   private state: LicenceState;
   private anchor: Anchor | null = null;
   private seenUsedMs = 0;
-  private mirrorStale = false;
+  /**
+   * Counts the changes to the state; `mirrored` is the count the database copy has. The state as
+   * loaded counts as one, as the copy may not have it.
+   */
+  private changes = 1;
+  private mirrored = 0;
+  /** Counts the requests to replace the user row outright; `replaced` is the count carried out. */
+  private replacements = 0;
+  private replaced = 0;
+  private writing: Promise<void> = Promise.resolve();
+  private keptNow = false;
+  private mirrorHeld = false;
   private readonly wall: () => number;
   private readonly monotonic: () => number;
 
@@ -90,7 +108,25 @@ export class LicenceManager {
     return this.state.markKey;
   }
 
+  /** This installation was in use before the app checked its licence, so it keeps full use. */
+  get kept(): boolean {
+    return this.keptNow;
+  }
+
+  /** Kept, and not following a paid or free licence that is in force: what the screens show. */
+  get keptInUse(): boolean {
+    if (!this.keptNow) return false;
+    const kind = this.licence()?.kind;
+    return !kind || kind === "trial" || this.judged(false) !== "active";
+  }
+
+  /** The licence that limits which updates are offered; a kept installation is offered all. */
+  updateLicence(): Licence | null {
+    return this.keptNow ? null : this.licence();
+  }
+
   async start(): Promise<LicenceStatus> {
+    await this.readKept();
     await this.adoptMirror();
     this.anchor = {
       serverTime: Math.max(this.trustedMark() ?? 0, this.lastServerTime() ?? 0, this.wall()),
@@ -100,11 +136,25 @@ export class LicenceManager {
   }
 
   status(): LicenceStatus {
+    return this.judged(this.keptNow);
+  }
+
+  private judged(kept: boolean): LicenceStatus {
+    const status = this.statusAt(this.now(), kept);
+    if (status !== "expired") return status;
+    // A PC clock that runs, or once ran, ahead is not the end. Only the hours of use say that, or a
+    // time neither the PC's clock as it stands nor the service's last word can doubt.
+    const known = Math.min(this.clock(), Math.max(this.wall(), this.lastServerTime() ?? 0));
+    return this.statusAt(known, kept) === "expired" ? status : "reconnect";
+  }
+
+  private statusAt(now: number, kept: boolean): LicenceStatus {
     return evaluate({
       enforce: this.deps.enforce,
+      kept,
       licence: this.licence(),
       machineHash: this.deps.machineHash,
-      now: this.now(),
+      now,
       lastServerTime: this.lastServerTime(),
       markTrusted: this.trustedMark() !== null,
       usedMs: this.usedMs(),
@@ -124,6 +174,13 @@ export class LicenceManager {
     return floored;
   }
 
+  reference(): SupportRef {
+    return {
+      licence: this.licence()?.licenceId.slice(0, REFERENCE_LENGTH) ?? null,
+      pc: this.deps.machineHash.slice(0, REFERENCE_LENGTH),
+    };
+  }
+
   allowance(): TrialAllowance | null {
     const licence = this.licence();
     if (licence?.kind !== "trial") return null;
@@ -141,7 +198,9 @@ export class LicenceManager {
     this.seenUsedMs = Math.min(limit, used + Math.round(ms));
     this.state = this.withStateMac({ ...this.state, usage: nextUsage });
     this.save();
-    this.mirrorStale = true;
+    this.changes++;
+    // The web server reads the database copy, so the end of the hours cannot wait for the next tick.
+    if (this.seenUsedMs >= limit) void this.flushMirror();
   }
 
   private sealUsed(licence: Licence, ms: number) {
@@ -244,16 +303,50 @@ export class LicenceManager {
   async refreshMark(): Promise<void> {
     const mark = this.trustedMark();
     if (mark === null) return;
-    const now = this.now();
+    const now = this.clock();
     if (now <= mark) return this.flushMirror();
     this.state = this.withStateMac({ ...this.state, mark: sealMark(now, this.key()) });
     await this.persist();
   }
 
-  /** Re-mirrors active licence state after a backup restore overwrote the database. */
-  async flushAfterRestore(): Promise<void> {
-    this.mirrorStale = true;
-    await this.flushMirror({ forceUserReplace: true });
+  /**
+   * Called once a restore has ended, before the web server starts. A database whose upgrade failed
+   * takes no licence row until Modulus restarts: the upgrade's next run would find the row and not
+   * mark the database, which would lock out an installation that was in use.
+   */
+  async afterRestore(upgraded: boolean, announce?: (status: LicenceStatus) => void): Promise<void> {
+    if (!upgraded) this.mirrorHeld = true;
+    await this.readKept();
+    if (upgraded) await this.flushAfterRestore(announce);
+  }
+
+  private async readKept(): Promise<void> {
+    if (!this.deps.kept) return;
+    const hash = this.deps.machineHash;
+    const sealed = this.state.keptUse?.hash === hash;
+    const answer = await judgeKept(this.deps.kept, sealed, this.deps.log);
+    this.keptNow = answer.kept;
+    if (answer.seal && !sealed) {
+      this.state.keptUse = { hash, host: thisHost() };
+      this.save();
+    }
+  }
+
+  /**
+   * Re-mirrors active licence state after a backup restore overwrote the database. With no licence
+   * here, the restored database may hold this PC's: it is then checked with the service, and
+   * `announce` is told the result. The restore does not wait for that.
+   */
+  async flushAfterRestore(announce?: (status: LicenceStatus) => void): Promise<void> {
+    if (this.licence()) {
+      this.changes++;
+      return this.flushMirror({ forceUserReplace: true });
+    }
+    await this.adoptMirror();
+    if (!this.licence()) return;
+    void this.checkIn()
+      .then(announce)
+      .catch((error) => this.deps.log?.warn(`licence: check-in failed: ${describe(error)}`));
   }
 
   schedule(onStatus: (status: LicenceStatus) => void): () => void {
@@ -372,7 +465,16 @@ export class LicenceManager {
     return this.lastServerCheckIn(licence)?.usedMs ?? 0;
   }
 
+  /**
+   * The time the licence is judged by. Like the web server, never earlier than this PC's clock, so
+   * both refuse changes when the clock is moved forward. See status() for what that may not say.
+   */
   now(): number {
+    return Math.max(this.clock(), this.wall());
+  }
+
+  /** The time that is sealed into the mark, which a clock moved forward must not push on. */
+  private clock(): number {
     const floors = [this.trustedMark() ?? 0, this.lastServerTime() ?? 0];
     return trustedNow({
       wall: this.wall(),
@@ -421,7 +523,9 @@ export class LicenceManager {
       }
     }
     const effectiveLicence = openLicence(next.licence, this.deps.keys);
-    if (effectiveLicence && readMark(next.mark, this.key()) === "none") {
+    // A lost mark is made up from the PC clock only where no end date depends on it; otherwise
+    // deleting the state file and turning the clock back would reopen a trial offline.
+    if (effectiveLicence?.expiresAt === null && readMark(next.mark, this.key()) === "none") {
       const checkIn = openCheckIn(next.checkIn, this.deps.keys, {
         licenceId: effectiveLicence.licenceId,
         machineHash: this.deps.machineHash,
@@ -435,10 +539,11 @@ export class LicenceManager {
     this.state = this.withStateMac(next);
     this.save();
     // Flush a clean per-user UserState row to SQL when adopting a shared-PC machine licence
-    // or when this account had no UserState row yet.
-    if (adopted || mirrored.mark === null) {
-      this.mirrorStale = true;
-      await this.flushMirror();
+    // or when this account had no UserState row yet. A row this PC's key cannot verify was sealed
+    // with a lost one: the database would keep it for its later mark, so it is replaced outright.
+    if (adopted || mirrored.mark === null || !combinedMirroredOk) {
+      this.changes++;
+      await this.flushMirror({ forceUserReplace: !combinedMirroredOk });
     }
   }
 
@@ -456,16 +561,34 @@ export class LicenceManager {
 
   private async persist(opts?: { forceUserReplace?: boolean }): Promise<void> {
     this.save();
-    this.mirrorStale = true;
+    this.changes++;
     await this.flushMirror(opts);
   }
 
-  private async flushMirror(opts?: { forceUserReplace?: boolean }): Promise<void> {
-    if (!this.mirrorStale || !this.deps.mirror) return;
+  /** One write at a time, so that an older state can never land on top of a newer one. */
+  private flushMirror(opts?: { forceUserReplace?: boolean }): Promise<void> {
+    if (opts?.forceUserReplace) this.replacements++;
+    this.writing = this.writing.then(() => this.writeMirror());
+    return this.writing;
+  }
+
+  /** Writes the state as it is by now. Never rejects, so that a failure does not end the queue. */
+  private async writeMirror(): Promise<void> {
+    const changes = this.changes;
+    const replacements = this.replacements;
+    // Stays due until a replacing write succeeds: the database would ignore a plain one.
+    const replace = replacements !== this.replaced;
+    if (changes === this.mirrored && !replace) return;
+    // A database row without a licence says nothing, and would look as if this copy had written one.
+    if (this.mirrorHeld || !this.deps.mirror || !this.licence()) return;
     const { licence, checkIn, mark, usage, stateMac } = this.state;
     try {
-      await this.deps.mirror.write({ licence, checkIn, mark, usage, stateMac }, opts);
-      this.mirrorStale = false;
+      await this.deps.mirror.write(
+        { licence, checkIn, mark, usage, stateMac },
+        replace ? { forceUserReplace: true } : undefined,
+      );
+      this.mirrored = changes;
+      this.replaced = replacements;
     } catch (error) {
       this.deps.log?.warn(`licence: saving the database copy failed: ${describe(error)}`);
     }

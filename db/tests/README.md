@@ -8,6 +8,10 @@ those pin what the proc text says; these prove what the procs do (access across 
 owners, quotas, concurrency, money rules). Each script exits non-zero on the first failing group
 and prints `N passed, M failed`.
 
+- `licence-kept-procs.cjs` — which databases keep full use once the app checks its licence: the
+  migration's rule on temporary tables (a new installation, a beta or trial database, an older
+  build's empty rows), and the two internal procedures, which the app's login may not run. It goes
+  through `DB_SETUP_USER`.
 - `financials-procs.cjs` — ADR-0029/0031: financial templates, financials, lines, transactions,
   tax profiles.
 - `financial-documents-procs.cjs` — ADR-0030: template documents and their validation, the

@@ -90,6 +90,7 @@ export const deactivateUserAction = action({
   name: "users.deactivate",
   schema: adminDeactivateUserInput,
   permission: PERMISSION,
+  licence: "read",
   revalidate: REVALIDATE,
   handler: async (input, { session }) => {
     const ip = await getClientIp();
@@ -101,6 +102,7 @@ export const resetUserPasswordAction = action({
   name: "users.reset-password",
   schema: adminResetPasswordInput,
   permission: PERMISSION,
+  licence: "read",
   revalidate: REVALIDATE,
   handler: async (input, { session }) => {
     const ip = await getClientIp();
@@ -112,6 +114,7 @@ export const unlockUserAction = action({
   name: "users.unlock",
   schema: adminUnlockUserInput,
   permission: PERMISSION,
+  licence: "read",
   revalidate: REVALIDATE,
   handler: async (input, { session }) => {
     const ip = await getClientIp();

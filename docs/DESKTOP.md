@@ -518,7 +518,8 @@ administrator. The unit tests and the CI access-list test cannot create a real l
   backup and restore, and provisions `pm_web` (stored in optional `sqlWeb` inside
   `machine.json`, keeping `schemaVersion: 1`) in `app_executor` (`EXECUTE` on
   `SCHEMA::dbo` only) for the Next.js web server. Internal helper procedures and
-  `usp_Licence_Save` live in `SCHEMA::internal`. A PC provisioned before the split
+  the licence's writing procedures live in `SCHEMA::internal`, so the web login cannot save a
+  licence or mark an installation as kept (ADR-0105). A PC provisioned before the split
   continues running non-blockingly while offering **Repair** once.
 - **Runtime & update integrity:** Electron fuses lock down the runtime
   (`runAsNode: false`, `onlyLoadAppFromAsar: true`,

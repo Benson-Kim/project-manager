@@ -32,6 +32,7 @@ vi.mock("../db", () => ({
   sql: { Char: () => "char", NVarChar: () => "nvarchar", MAX: 0 },
 }));
 
+import { connect } from "../db";
 import { SqlLicenceMirror } from "../licence/sql-mirror";
 
 const target = { database: "ProjectManager" } as never;
@@ -70,5 +71,13 @@ describe("SqlLicenceMirror", () => {
       ["UserState", '{"mark":2,"usage":null,"stateMac":"s"}'],
     ]);
     expect(calls.closed).toBe(1);
+  });
+
+  it("gives up on a stuck request within seconds, for reads and writes", async () => {
+    vi.mocked(connect).mockClear();
+    const mirror = new SqlLicenceMirror(target, "m".repeat(64), "user-key-1");
+    await mirror.read();
+    await mirror.write({ licence: 1, checkIn: null, mark: 2, usage: null } as never);
+    expect(vi.mocked(connect).mock.calls.map((call) => call[3])).toEqual([30_000, 30_000]);
   });
 });

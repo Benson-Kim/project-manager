@@ -17,6 +17,8 @@ export interface LicenceState {
   stateMac?: string | null;
   markKey: string;
   machine?: KeptMachine;
+  /** The second copy of the mark of earlier use, with the PC it was read on. */
+  keptUse?: KeptMachine;
 }
 
 /**
@@ -46,11 +48,14 @@ const empty = (): LicenceState => ({
 
 const MACHINE_HASH = /^[0-9a-f]{64}$/;
 
-function keptMachine(value: Partial<KeptMachine> | undefined): { machine?: KeptMachine } {
+function keptMachine<Field extends "machine" | "keptUse">(
+  field: Field,
+  value: Partial<KeptMachine> | undefined,
+): Partial<Record<Field, KeptMachine>> {
   const { hash, host } = value ?? {};
-  return typeof host === "string" && host && typeof hash === "string" && MACHINE_HASH.test(hash)
-    ? { machine: { hash, host } }
-    : {};
+  const valid =
+    typeof host === "string" && host && typeof hash === "string" && MACHINE_HASH.test(hash);
+  return (valid ? { [field]: { hash, host } } : {}) as Partial<Record<Field, KeptMachine>>;
 }
 
 const fullKey = (key: unknown): key is string =>
@@ -86,7 +91,8 @@ export class SealedStateFile implements StateStore {
         usage: state.usage ?? null,
         stateMac: state.stateMac ?? null,
         markKey: state.markKey,
-        ...keptMachine(state.machine),
+        ...keptMachine("machine", state.machine),
+        ...keptMachine("keptUse", state.keptUse),
       };
     } catch {
       return empty();

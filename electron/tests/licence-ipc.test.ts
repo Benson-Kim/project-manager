@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { LICENCE_CHANNELS } from "../ipc-channels";
-import { registerLicenceIpc } from "../licence/ipc";
+import { registerLicenceIpc, registerLicenceProblemIpc } from "../licence/ipc";
 
 const WINDOW = { id: "licence-window" };
 const done = { ok: true, status: "active" } as const;
@@ -19,6 +19,7 @@ function setup(
     licence: vi.fn(() => null),
     now: vi.fn(() => 1_800_000_000_000),
     allowance: vi.fn(() => null),
+    reference: vi.fn(() => ({ licence: null, pc: "9f8e7d6c" })),
     requestTrial: vi.fn(async () => done),
     verifyTrial: vi.fn(async () => done),
     redeem: vi.fn(async () => done),
@@ -28,20 +29,24 @@ function setup(
     ...overrides,
   };
   const logError = vi.fn();
+  const onRechecked = vi.fn();
+  const notice = { accepted: vi.fn(() => false), accept: vi.fn() };
   registerLicenceIpc({
     handle: (channel, handler) => handlers.set(channel, handler),
     manager,
     isLicenceWindow: (sender) => sender === WINDOW,
+    notice,
     appVersion: "1.2.3",
     logError,
     onChanged,
+    onRechecked,
     cooldownMs: opts.cooldownMs ?? 0,
     now: opts.now,
     openBuyPage: opts.openBuyPage,
   });
   const call = (channel: string, input?: unknown, sender: unknown = WINDOW) =>
     handlers.get(channel)!({ sender }, input);
-  return { handlers, manager, logError, onChanged, call };
+  return { handlers, manager, notice, logError, onChanged, onRechecked, call };
 }
 
 const verify = { email: "a@b.co", code: "123456" };
@@ -57,7 +62,7 @@ describe("licence IPC", () => {
   it.each(Object.values(LICENCE_CHANNELS))(
     "refuses %s from any other window without calling the manager",
     async (channel) => {
-      const { call, manager, onChanged } = setup();
+      const { call, manager, notice, onChanged } = setup();
       expect(
         await call(channel, { email: "a@b.co", code: "R".repeat(22), body: "x" }, { id: "main" }),
       ).toEqual({
@@ -65,6 +70,7 @@ describe("licence IPC", () => {
         reason: "forbidden",
       });
       for (const fn of Object.values(manager)) expect(fn).not.toHaveBeenCalled();
+      for (const fn of Object.values(notice)) expect(fn).not.toHaveBeenCalled();
       expect(onChanged).not.toHaveBeenCalled();
     },
   );
@@ -181,6 +187,24 @@ describe("licence IPC", () => {
     expect(openBuyPage).toHaveBeenCalledExactlyOnceWith();
   });
 
+  it("tells only the Licence window why licensing did not start", async () => {
+    const handlers = new Map<string, (event: { sender: unknown }) => Promise<unknown>>();
+    registerLicenceProblemIpc({
+      handle: (channel, handler) => handlers.set(channel, handler),
+      isLicenceWindow: (sender) => sender === WINDOW,
+      appVersion: "1.2.3",
+      problem: "noMachine",
+    });
+    expect([...handlers.keys()]).toEqual([LICENCE_CHANNELS.state]);
+    const state = handlers.get(LICENCE_CHANNELS.state)!;
+    expect(await state({ sender: WINDOW })).toEqual({
+      ok: true,
+      problem: "noMachine",
+      version: "1.2.3",
+    });
+    expect(await state({ sender: {} })).toEqual({ ok: false, reason: "forbidden" });
+  });
+
   it("reports state and reconnect results", async () => {
     const { call } = setup();
     expect(await call(LICENCE_CHANNELS.state)).toEqual({
@@ -191,7 +215,10 @@ describe("licence IPC", () => {
       updatesUntil: null,
       now: 1_800_000_000_000,
       allowance: null,
+      support: { licence: null, pc: "9f8e7d6c" },
+      version: "1.2.3",
       canBuy: false,
+      internetNoticeAccepted: false,
     });
     expect(await call(LICENCE_CHANNELS.reconnect)).toEqual({ ok: true, status: "active" });
   });
@@ -208,6 +235,15 @@ describe("licence IPC", () => {
     },
   );
 
+  it.each(["expired", "reconnect"] as const)(
+    "has the app read the licence again when Try again leaves it %s",
+    async (status) => {
+      const { call, onRechecked } = setup({ checkIn: vi.fn(async () => status) });
+      await call(LICENCE_CHANNELS.reconnect);
+      expect(onRechecked).toHaveBeenCalledExactlyOnceWith(status);
+    },
+  );
+
   it("says why a reconnect got no answer, rather than that it went through", async () => {
     const checkIn = vi.fn(async (failed?: (reason: string) => void) => {
       failed?.("unknown_licence");
@@ -217,6 +253,25 @@ describe("licence IPC", () => {
       ok: false,
       reason: "unknown_licence",
     });
+  });
+
+  it("records the internet notice without taking anything from the window", async () => {
+    const { call, notice } = setup();
+    notice.accepted.mockReturnValue(true);
+    expect(await call(LICENCE_CHANNELS.state)).toMatchObject({ internetNoticeAccepted: true });
+    expect(await call(LICENCE_CHANNELS.noticeAccepted, { on: "1999-01-01" })).toEqual({ ok: true });
+    expect(notice.accept).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("still activates when the internet notice cannot be saved", async () => {
+    const boom = new Error("disk full");
+    const { call, notice, logError } = setup();
+    notice.accept.mockImplementation(() => {
+      throw boom;
+    });
+    expect(await call(LICENCE_CHANNELS.noticeAccepted)).toEqual({ ok: false, reason: "failed" });
+    expect(logError).toHaveBeenCalledWith("licence:notice-accepted failed", boom);
+    expect(await call(LICENCE_CHANNELS.redeem, redeem)).toEqual(done);
   });
 
   it("logs an unexpected error and replies failed", async () => {

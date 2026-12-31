@@ -17,7 +17,9 @@ describe("the checksums the elevated setup checks against", () => {
   it("are fixed into the main bundle by the desktop build under the name the app reads", () => {
     const declared = hashesModule.match(/declare const (__\w+__)/)?.[1];
     expect(declared).toBe("__SETUP_HASHES__");
-    expect(build).toMatch(/define:\s*\{[^}]*__SETUP_HASHES__:\s*JSON\.stringify\(await setupHashes\(\)\)/s);
+    expect(build).toMatch(
+      /define:\s*\{[\s\S]*?__SETUP_HASHES__:\s*JSON\.stringify\(await setupHashes\(\)\)/,
+    );
   });
 
   it("cover every file the elevated step stages, hashed from the file the installer ships", () => {

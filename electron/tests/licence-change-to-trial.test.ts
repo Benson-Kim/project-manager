@@ -70,10 +70,10 @@ describe("a licensed PC changed to a trial by the licence service", () => {
 
     await pc.service.convert(pc.licenceId, "trial");
     expect(await pc.manager.checkIn()).toBe("active");
-    expect(pc.badge()).toBe("14 days left");
+    expect(pc.badge()).toBe("Trial: 14 days or 112 hours left");
 
     pc.manager.recordUse(105 * HOUR);
-    expect(pc.badge()).toBe("7 hours of use left");
+    expect(pc.badge()).toBe("Trial: 7 hours of use left");
     pc.manager.recordUse(7 * HOUR);
     expect(pc.manager.status()).toBe("expired");
 

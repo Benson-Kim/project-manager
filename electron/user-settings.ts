@@ -35,6 +35,8 @@ export interface UserSettings {
   backupPermissionOfferedOn?: string;
   /** The version the app last restarted to install; checked and cleared at the next start. */
   updateInstalling?: string;
+  /** The day (YYYY-MM-DD) this user went ahead with activation after ticking the internet notice. */
+  internetNoticeAcceptedOn?: string;
 }
 
 const CONTROL_OR_BIDI =
@@ -118,6 +120,19 @@ function withSafeCopyDir(settings: UserSettings, dataRoot?: string): UserSetting
   };
 }
 
+function isDay(value: unknown): boolean {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const at = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(value);
+}
+
+function withSafeNoticeDay(settings: UserSettings): UserSettings {
+  const on: unknown = settings.internetNoticeAcceptedOn;
+  return on === undefined || isDay(on)
+    ? settings
+    : { ...settings, internetNoticeAcceptedOn: undefined };
+}
+
 export class SettingsStore {
   private readonly file: string;
   private data: UserSettings;
@@ -139,7 +154,7 @@ export class SettingsStore {
       if (st.isSymbolicLink() || !st.isFile() || st.size > 128 * 1024) return;
       const parsed = JSON.parse(fs.readFileSync(this.file, "utf-8")) as Partial<UserSettings>;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        this.data = withSafeCopyDir({ ...this.data, ...parsed }, this.dataRoot);
+        this.data = withSafeNoticeDay(withSafeCopyDir({ ...this.data, ...parsed }, this.dataRoot));
       }
     } catch {
       /* first run or unreadable: defaults are safe, nothing secret lives here */

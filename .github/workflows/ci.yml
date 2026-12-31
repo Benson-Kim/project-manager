@@ -298,6 +298,7 @@ jobs:
           TRUST_SERVER_CERT: "true"
         run: |
           node db/tests/financials-procs.cjs
+          node db/tests/licence-kept-procs.cjs
           node db/tests/person-link-procs.cjs
           node db/tests/person-link-backfill.cjs
           node db/tests/financial-documents-procs.cjs

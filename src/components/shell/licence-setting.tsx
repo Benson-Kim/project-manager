@@ -12,9 +12,11 @@ export function LicenceSetting() {
       <p data-testid="licence-status" className="text-sm text-ink-muted">
         {licence.text}
       </p>
+      {licence.help && <p className="text-sm text-ink-muted">{licence.help}</p>}
       <Button type="button" variant="secondary" onClick={openLicenceWindow}>
         {settings.licence.enter}
       </Button>
+      <p className="select-text text-xs text-ink-muted">{licence.support}</p>
     </div>
   );
 }

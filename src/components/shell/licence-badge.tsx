@@ -11,6 +11,7 @@ export function LicenceBadge() {
       type="button"
       data-testid="licence-badge"
       title={licence.text}
+      aria-label={licence.badgeName ?? undefined}
       onClick={openLicenceWindow}
       className="inline-flex min-h-control items-center whitespace-nowrap rounded-md bg-accent-soft px-2 text-xs font-medium text-accent-strong"
     >

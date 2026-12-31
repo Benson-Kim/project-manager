@@ -75,7 +75,8 @@ describe("desktop release workflow", () => {
     expect(pack).not.toMatch(/npm (run|ci)/);
     expect(steps.indexOf(stage!)).toBeLessThan(steps.indexOf(pack!));
     expect(build).toMatch(/if \(!packageOnly\) \{\r?\n {2}\/\/ 2\. Next\.js standalone/);
-    expect(build).toMatch(/if \(packageOnly\) \{[\s\S]*?stagedVersion !== version/);
+    expect(build).toMatch(/stagedPkg = packageOnly \?/);
+    expect(build).toMatch(/if \(stagedPkg\) \{[\s\S]*?stagedVersion !== version/);
   });
 
   it("hands the secrets only to electron-builder, not to the web build or other children", () => {

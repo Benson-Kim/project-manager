@@ -32,6 +32,7 @@ type Props = {
   connections: ReachableConnection[];
   ready: Record<CalendarProvider, boolean>;
   notice?: ConnectNotice | null;
+  readOnly?: boolean;
 };
 
 type IcloudErrors = { appleId?: string[]; appPassword?: string[] };
@@ -71,7 +72,12 @@ export function ActionButton({
  * Two-way sync with the person's own Google, Outlook or iCloud calendar. Google and Outlook sign in
  * at the provider; iCloud takes an Apple ID and an app-specific password, which never comes back.
  */
-export function CalendarSyncSetting({ connections, ready, notice = null }: Props) {
+export function CalendarSyncSetting({
+  connections,
+  ready,
+  notice = null,
+  readOnly = false,
+}: Props) {
   const router = useRouter();
   const { toast } = useToast();
   const { announce } = useAnnouncer();
@@ -248,6 +254,7 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
               key={connection.calendarConnectionId}
               connection={connection}
               ready={ready[connection.provider]}
+              readOnly={readOnly}
               pending={pending}
               onConnect={() => connect(connection.provider)}
               onSync={() => syncNow(connection)}
@@ -291,7 +298,7 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
             {unconnected.map((provider) => (
               <ActionButton
                 key={provider}
-                unavailable={pending || !ready[provider]}
+                unavailable={pending || readOnly || !ready[provider]}
                 aria-describedby={ready[provider] ? undefined : `calendar-unavailable-${provider}`}
                 onClick={() => connect(provider)}
                 data-focus={`connect-${provider}`}
@@ -335,6 +342,7 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
 function ConnectionRow({
   connection,
   ready,
+  readOnly,
   pending,
   onConnect,
   onSync,
@@ -342,6 +350,7 @@ function ConnectionRow({
 }: {
   connection: ReachableConnection;
   ready: boolean;
+  readOnly: boolean;
   pending: boolean;
   onConnect: () => void;
   onSync: () => void;
@@ -368,7 +377,7 @@ function ConnectionRow({
       <div className="flex flex-wrap gap-2">
         {/* One button for both, so the focus stays when a sync turns it into "Connect again". */}
         <ActionButton
-          unavailable={pending || !ready}
+          unavailable={pending || readOnly || !ready}
           aria-describedby={ready ? undefined : lineId}
           onClick={sync ? onSync : onConnect}
           data-focus={`action-${provider}`}

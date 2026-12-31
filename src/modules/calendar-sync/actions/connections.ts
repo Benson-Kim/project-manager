@@ -81,7 +81,6 @@ export const startCalendarConnectAction = action({
   name: "calendar-sync.startConnect",
   schema: startInput,
   permission: "todo-items:read",
-  licence: "read",
   handler: async (input, ctx) => {
     const provider: OAuthProvider = input.provider;
     const runtime = readyRuntime(provider);
@@ -123,7 +122,6 @@ export const connectIcloudAction = action({
   name: "calendar-sync.connectIcloud",
   schema: icloudInput,
   permission: "todo-items:read",
-  licence: "read",
   handler: async (input, ctx) => {
     const runtime = readyRuntime("icloud");
     if (!runtime) return notSetUp;

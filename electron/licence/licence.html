@@ -13,7 +13,7 @@
       }
       body {
         margin: 0;
-        padding: 28px 32px;
+        padding: 20px 32px;
         min-height: 100vh;
         font-family:
           "Segoe UI",
@@ -30,7 +30,7 @@
         font-weight: 600;
       }
       h2 {
-        margin: 22px 0 8px;
+        margin: 16px 0 8px;
         font-size: 14px;
         font-weight: 600;
         color: #38bdf8;
@@ -83,6 +83,12 @@
         margin: 10px 0 6px;
         color: #e2e8f0;
       }
+      .check input {
+        flex: none;
+      }
+      #notice-error {
+        color: #fca5a5;
+      }
       button {
         padding: 8px 14px;
         border: 0;
@@ -102,6 +108,12 @@
       #status {
         color: #e2e8f0;
       }
+      #support {
+        margin-top: 12px;
+        color: #94a3b8;
+        font-size: 12px;
+        user-select: text;
+      }
       #message {
         min-height: 20px;
         color: #818cf8;
@@ -115,6 +127,14 @@
     <section id="activation">
       <h1>Licence</h1>
       <p id="status" tabindex="-1"></p>
+      <p id="help" hidden></p>
+      <div id="notice" hidden>
+        <label class="check">
+          <input id="notice-box" type="checkbox" aria-required="true" />
+          <span id="notice-text"></span>
+        </label>
+        <p id="notice-error" hidden></p>
+      </div>
       <button id="reconnect" type="button" hidden>Try again</button>
       <div id="start" hidden>
         <h2>Start a trial</h2>
@@ -156,23 +176,26 @@
         <h2>Buy a licence</h2>
         <button id="buy-button" type="button">Buy online</button>
       </div>
-      <h2>Licence code</h2>
-      <form id="redeem">
-        <label for="redeem-code">Code</label>
-        <div class="row">
-          <div>
-            <input
-              id="redeem-code"
-              name="code"
-              type="text"
-              maxlength="64"
-              spellcheck="false"
-              required
-            />
+      <div id="code">
+        <h2>Licence code</h2>
+        <form id="redeem">
+          <label for="redeem-code">Code</label>
+          <div class="row">
+            <div>
+              <input
+                id="redeem-code"
+                name="code"
+                type="text"
+                maxlength="64"
+                spellcheck="false"
+                required
+              />
+            </div>
+            <button type="submit">Activate</button>
           </div>
-          <button type="submit">Activate</button>
-        </div>
-      </form>
+        </form>
+      </div>
+      <p id="support"></p>
     </section>
     <section id="feedback" hidden>
       <h1>Send feedback</h1>

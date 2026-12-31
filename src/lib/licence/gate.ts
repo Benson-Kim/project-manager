@@ -22,6 +22,8 @@ export interface GateEnv {
   keys: PublicKeys;
   markKey: Buffer;
   userKey?: string;
+  /** In use before licences were checked. The app always says so itself, never Windows. */
+  kept?: boolean;
 }
 
 function parseKeys(raw: string | undefined): PublicKeys {
@@ -43,6 +45,7 @@ export function gateEnv(env: NodeJS.ProcessEnv = process.env): GateEnv {
     keys: parseKeys(env.PM_LICENCE_PUBLIC_KEYS),
     markKey: Buffer.from(env.PM_LICENCE_MARK_KEY ?? "", "base64url"),
     userKey: env.PM_LICENCE_USER_KEY || undefined,
+    kept: env.PM_LICENCE_KEPT === "1",
   };
 }
 
@@ -88,16 +91,17 @@ function assess(
     );
   const mark = combinedOk ? readMark(stored?.mark, env.markKey) : "tampered";
   const lastServerTime = checkIn?.serverTime ?? null;
-  // A newer cryptographically signed server check-in may heal forward RTC clock skew when
-  // the stored mark matches that authoritative server time; an older restored state cannot.
-  const healedByNewerServerCheckIn =
+  // A newer signed server check-in heals a mark left by a clock that ran ahead: the stored mark is
+  // then that check-in's time, or later if the desktop has moved it on since. An older restored
+  // state holds no newer check-in, so it cannot lower the mark.
+  const healedMark =
     lastServerTime !== null &&
     lastServerTime > seenCheckInTime &&
     typeof mark === "number" &&
-    mark === lastServerTime;
-  const highest = healedByNewerServerCheckIn
-    ? lastServerTime
-    : Math.max(seenMark, typeof mark === "number" ? mark : 0);
+    mark >= lastServerTime
+      ? mark
+      : null;
+  const highest = healedMark ?? Math.max(seenMark, typeof mark === "number" ? mark : 0);
   const nextCheckInTime = Math.max(seenCheckInTime, lastServerTime ?? 0);
   const floors = [highest, lastServerTime ?? 0];
   const localUsed = licence
@@ -109,6 +113,7 @@ function assess(
   const nextSeenUsedMs = Number.isFinite(usedMs) ? usedMs : seenUsedMs;
   const status = evaluate({
     enforce: true,
+    kept: env.kept,
     licence,
     machineHash: env.machineHash,
     now: trustedNow({ wall, monotonic: 0, anchor: null, floors }),
@@ -175,6 +180,8 @@ export function createLicenceGate(deps: {
   const gate = async () => {
     const env = deps.env();
     if (!env.enforce) return "off";
+    // Nothing in the database can end a kept installation, so a failed read must not either.
+    if (env.kept) return "active";
     const wall = deps.wall();
     if (cached && wall >= cached.from && wall < cached.until) return cached.status;
     pending ??= load(env, wall).finally(() => {

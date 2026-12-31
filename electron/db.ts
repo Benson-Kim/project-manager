@@ -16,6 +16,8 @@ function openPool(
   database: string,
   maxConnections: number,
   timeoutMs?: number,
+  // Backups / restores / migrations on a slow laptop can take minutes.
+  requestTimeoutMs = timeoutMs ?? 30 * 60_000,
 ): Promise<sql.ConnectionPool> {
   return new sql.ConnectionPool({
     server: target.host,
@@ -26,8 +28,7 @@ function openPool(
     options: { encrypt: true, trustServerCertificate: true },
     pool: { max: maxConnections, min: 0, idleTimeoutMillis: 30_000 },
     connectionTimeout: timeoutMs ?? 30_000,
-    // Backups / restores / migrations on a slow laptop can take minutes.
-    requestTimeout: timeoutMs ?? 30 * 60_000,
+    requestTimeout: requestTimeoutMs,
   }).connect();
 }
 
@@ -45,10 +46,11 @@ export async function connect(
   target: DbTarget,
   database: string = target.database,
   maxConnections = 4,
+  requestTimeoutMs?: number,
 ): Promise<sql.ConnectionPool> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await openPool(target, database, maxConnections);
+      return await openPool(target, database, maxConnections, undefined, requestTimeoutMs);
     } catch (err) {
       if (attempt >= CONNECT_ATTEMPTS || !isTransient(err)) throw err;
       await new Promise((r) => setTimeout(r, 2_000));

@@ -255,8 +255,13 @@ export function trustedNow(input: {
   return Math.max(base, ...input.floors);
 }
 
+/**
+ * The order of judgement: a full or free licence in force, then an installation kept from before
+ * licences were checked, then the trial and the rest. The first two both give full use.
+ */
 export function evaluate(input: {
   enforce: boolean;
+  kept?: boolean;
   licence: Licence | null;
   machineHash: string;
   now: number;
@@ -265,6 +270,7 @@ export function evaluate(input: {
   usedMs: number;
 }): LicenceStatus {
   if (!input.enforce) return "off";
+  if (input.kept) return "active";
   const { licence } = input;
   if (!licence || licence.machineHash !== input.machineHash) return "unlicensed";
   if (licence.kind !== "trial") {
