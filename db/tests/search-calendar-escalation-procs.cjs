@@ -7,7 +7,7 @@
 // 4 e2e-contributor, 5 e2e-viewer) and locally: node db/tests/search-calendar-escalation-procs.cjs.
 // Leaves rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-const { exec, expectCode, ok, one, run } = require("./support/harness.cjs");
+const { exec, expectCode, ok, one, query, run } = require("./support/harness.cjs");
 const crypto = require("node:crypto");
 
 const ADMIN = 1;
@@ -315,8 +315,11 @@ run(async () => {
     todoItemId: synced.TodoItemId, occursAt: null, externalEventId: `${stamp}-event`, etag: "1",
     pushedHash: crypto.createHash("sha256").update(stamp).digest("hex"),
   };
-  const apply = (actor, changes) =>
-    exec("usp_CalendarEventLink_Apply", { ActorUserId: actor, CalendarConnectionId: connId, Changes: JSON.stringify(changes) });
+  const apply = async (actor, changes) =>
+    exec("usp_CalendarEventLink_Apply", {
+      ActorUserId: actor, CalendarConnectionId: connId, Changes: JSON.stringify(changes),
+      CalendarId: (await forSync(PM)).CalendarId,
+    });
   const links = async (actor = PM, from = null) =>
     (await exec("usp_CalendarEventLink_List", { ActorUserId: actor, CalendarConnectionId: connId, WindowFrom: from }))[0];
   await expectCode(50003, "another user cannot write the event links", () => apply(CONTRIB, [eventLink]));
@@ -374,7 +377,7 @@ run(async () => {
   const resaved = await saveConnection(PM);
   const read4 = await forSync(PM);
   ok(resaved.CalendarConnectionId === connId && read4.Status === "active" && read4.SyncToken === null && (await links()).length === 0,
-    "signing in again reuses the calendar and starts its links afresh");
+    "signing in again reuses the row, and another calendar starts without links");
 
   // ---- a calendar that keeps failing goes behind the others in the background run ----
   const other = await saveConnection(CONTRIB);
@@ -397,6 +400,9 @@ run(async () => {
   await fail();
   await fail();
   await attempt(PM, await forSync(PM));
+  await attempt(PM, await forSync(PM), { LastError: "busy", Counts: false });
+  const busy = await myConnection();
+  ok(busy.Status === "active" && busy.LastError === "busy", "a note that is not a failure is kept and not counted");
   ok((await myConnection()).Status === "active", "two failures and a try that is not one leave a calendar active");
   await fail();
   const failing = await myConnection();
@@ -405,6 +411,11 @@ run(async () => {
   await record(PM, await forSync(PM));
   const cleared = await myConnection();
   ok(cleared.Status === "active" && cleared.LastError === null, "one sync that works clears it");
+  await record(PM, await forSync(PM), { LastError: "left out" });
+  const noted = await myConnection();
+  ok(noted.Status === "active" && noted.LastError === "left out", "a sync that left something out keeps its note");
+  await record(PM, await forSync(PM));
+  ok((await myConnection()).LastError === null, "and the next clean one drops it");
   await fail();
   await fail();
   ok((await myConnection()).Status === "active", "and the count starts again");
@@ -466,10 +477,10 @@ run(async () => {
   const beforeLeaving = await both();
   const { RowVer: userRowVer } = await one("usp_User_GetById", { UserId: who, ActorUserId: ADMIN });
   await exec("usp_User_Deactivate", { UserId: who, RowVer: userRowVer, ActorUserId: ADMIN });
-  const setActive = async (isActive) => {
-    const row = await one("usp_User_GetById", { UserId: who, ActorUserId: ADMIN });
+  const setActive = async (isActive, userId = who) => {
+    const row = await one("usp_User_GetById", { UserId: userId, ActorUserId: ADMIN });
     await exec("usp_User_Update", {
-      UserId: who, DisplayName: row.DisplayName, Email: row.Email, RoleId: row.RoleId, IsActive: isActive,
+      UserId: userId, DisplayName: row.DisplayName, Email: row.Email, RoleId: row.RoleId, IsActive: isActive,
       MustChangePassword: 0, RowVer: row.RowVer, ActorUserId: ADMIN,
     });
   };
@@ -484,5 +495,300 @@ run(async () => {
   await expectCode(50003, "another user cannot disconnect the calendar", () =>
     exec("usp_CalendarConnection_Delete", { ActorUserId: CONTRIB, CalendarConnectionId: connId }));
   await exec("usp_CalendarConnection_Delete", { ActorUserId: PM, CalendarConnectionId: connId });
-  ok(!(await myCalendars(PM)).some((c) => c.CalendarConnectionId === connId), "disconnecting removes the calendar with its links");
+  ok(!(await myCalendars(PM)).some((c) => c.CalendarConnectionId === connId), "a disconnected calendar is not listed");
+
+  // ---- the same account finds its calendar and links again, after anything --------------------------
+  {
+    const hex = () => hashOf().toString("hex");
+    const accountOf = (name) => ({
+      AccountEmail: `${stamp}-${name}@example.test`, AccountEmailHash: hex(), AccountSubjectHash: hex(),
+    });
+    const first = accountOf("first");
+    const second = accountOf("second");
+    const connect = (who, extra = {}) =>
+      saveConnection(PM, { Provider: "google", CalendarId: null, ...who, ...extra });
+    const disconnect = (id, who) =>
+      exec("usp_CalendarConnection_Delete", { ActorUserId: PM, CalendarConnectionId: id, AccountEmailHash: who.AccountEmailHash });
+    const linksOf = async (id) =>
+      (await exec("usp_CalendarEventLink_List", { ActorUserId: PM, CalendarConnectionId: id, WindowFrom: null }))[0];
+    const applyTo = (id, calendarId, changes) =>
+      exec("usp_CalendarEventLink_Apply", {
+        ActorUserId: PM, CalendarConnectionId: id, CalendarId: calendarId, Changes: JSON.stringify(changes),
+      });
+    const googles = async () => (await myCalendars(PM)).filter((c) => c.Provider === "google");
+    const calendarA = `${stamp}-cal-a`;
+
+    const a = (await connect(first)).CalendarConnectionId;
+    await one("usp_CalendarConnection_SetCalendar", {
+      ActorUserId: PM, CalendarConnectionId: a, RowVer: (await forSync(PM, a)).RowVer, CalendarId: calendarA,
+    });
+    await expectCode(50002, "links of another calendar are refused", () => applyTo(a, `${stamp}-other`, [eventLink]));
+    await expectCode(50002, "and so is a save that names none", () => applyTo(a, null, [eventLink]));
+    await applyTo(a, calendarA, [eventLink]);
+
+    const beforeDisconnect = await forSync(PM, a);
+    await disconnect(a, first);
+    await expectCode(50001, "a disconnected calendar is not found for a sync", () => forSync(PM, a));
+    ok((await googles()).length === 0 && !(await active()).some((c) => c.CalendarConnectionId === a),
+      "a disconnected calendar is neither listed nor synced in the background");
+    await expectCode(50002, "a sync under way cannot bring it back", () =>
+      exec("usp_CalendarConnection_RecordSync", {
+        ActorUserId: PM, CalendarConnectionId: a, RowVer: beforeDisconnect.RowVer, SyncToken: "late", Status: "active",
+        EncryptedRefreshToken: crypto.randomBytes(48),
+      }));
+    await applyTo(a, calendarA, [eventLink]);
+    ok((await linksOf(a)).length === 1, "links stay through a disconnect, and a sync under way may still keep one");
+    await disconnect(a, first);
+
+    ok((await connect(first)).CalendarConnectionId === a, "connecting the same account again reuses its row");
+    const revived = await forSync(PM, a);
+    const [kept] = await linksOf(a);
+    ok(revived.CalendarId === calendarA && revived.SyncToken === null && kept.ExternalEventId === eventLink.externalEventId,
+      "with its calendar and links, and a full read to come");
+    ok(kept.PushedHash === "0".repeat(64) && kept.ETag === null, "after a disconnect the app's version wins");
+
+    await applyTo(a, calendarA, [eventLink]);
+    await connect(first);
+    ok((await linksOf(a))[0].PushedHash === eventLink.pushedHash, "signing in again while connected leaves the links as they are");
+
+    const b = (await connect(second)).CalendarConnectionId;
+    ok(b !== a && (await linksOf(b)).length === 0 && (await linksOf(a)).length === 1, "another account starts clean");
+    await expectCode(50001, "and the one before it is disconnected", () => forSync(PM, a));
+    ok((await googles()).length === 1, "one calendar is connected per provider");
+    await disconnect(b, second);
+    ok((await connect(first)).CalendarConnectionId === a && (await linksOf(a)).length === 1, "going back finds the first again");
+    const successor = (await connect({ ...first, AccountSubjectHash: hex() })).CalendarConnectionId;
+    ok(successor !== a, "the same address under another subject is another account, even while connected");
+    ok((await connect({ ...first, AccountEmailHash: hex(), AccountSubjectHash: hex() })).CalendarConnectionId === successor,
+      "after a change of key a connected calendar is still known by its address");
+    await connect(first);
+
+    await disconnect(a, first);
+    const renamed = { ...first, AccountEmail: `${stamp}-renamed@example.test`, AccountEmailHash: hex() };
+    ok((await connect(renamed)).CalendarConnectionId === a, "the subject, not the address, says which account it is");
+    await disconnect(a, renamed);
+    ok((await connect({ ...renamed, AccountSubjectHash: hex() })).CalendarConnectionId !== a,
+      "a disconnected address now held by another account is not the same one");
+
+    await connect(first, { CalendarId: `${stamp}-replaced` });
+    ok((await linksOf(a)).length === 0, "a different calendar for the same account drops the old links");
+
+    const old = { AccountEmail: `${stamp}-old@example.test`, AccountEmailHash: null, AccountSubjectHash: null };
+    const oldRow = (await connect(old)).CalendarConnectionId;
+    const oldHash = { ...old, AccountEmailHash: hex(), AccountSubjectHash: hex() };
+    await disconnect(oldRow, oldHash);
+    ok((await connect(oldHash)).CalendarConnectionId === oldRow, "a row from before the hashes is found again after a disconnect");
+    const unhashed = (await connect({ ...old, AccountEmail: `${stamp}-older@example.test` })).CalendarConnectionId;
+    await connect(second);
+    const older = { ...oldHash, AccountEmail: `${stamp}-older@example.test`, AccountEmailHash: hex(), AccountSubjectHash: hex() };
+    ok((await connect(older)).CalendarConnectionId === unhashed,
+      "and one put away without a hash, by its address");
+
+    const before = (name) =>
+      ({ AccountEmail: `${stamp}-${name}@example.test`, AccountEmailHash: null, AccountSubjectHash: null });
+    const signedIn = (who) => ({ ...who, AccountEmailHash: hex(), AccountSubjectHash: hex() });
+    const replace = (row, hash) =>
+      connect(second, { OtherAccountEmail: row.AccountEmail, OtherAccountEmailHash: hash });
+
+    const gone = before("gone");
+    const goneRow = (await connect(gone)).CalendarConnectionId;
+    const goneHash = hex();
+    await replace(gone, goneHash);
+    ok((await connect(signedIn(gone))).CalendarConnectionId !== goneRow,
+      "another account replacing an older row removes its address");
+    ok((await connect({ ...signedIn(before("moved")), AccountEmailHash: goneHash })).CalendarConnectionId === goneRow,
+      "and the row is still known by the hash of it");
+
+    const stays = before("stays");
+    const staysRow = (await connect(stays)).CalendarConnectionId;
+    await replace(before("not-the-connected-one"), hex());
+    ok((await connect(signedIn(stays))).CalendarConnectionId === staysRow,
+      "a hash made from another address than the row holds is not used");
+
+    const racing = await Promise.allSettled(
+      [0, 1, 2].flatMap(() => [connect(first), connect(second), disconnect(a, first)]));
+    ok(racing.every((call) => call.status === "fulfilled") && (await googles()).length <= 1,
+      "connecting and disconnecting at the same moment leave at most one connected");
+
+    const found = async (who) =>
+      (await one("usp_CalendarConnection_FindCalendar", { ActorUserId: PM, Provider: "icloud", ...who }))?.CalendarId;
+    const apple = { ...accountOf("apple"), AccountSubjectHash: null };
+    const appleRow = await saveConnection(PM, { ...apple, CalendarId: `${stamp}-apple` });
+    ok((await found(apple)) === `${stamp}-apple`, "the calendar of a connected account is found");
+    await disconnect(appleRow.CalendarConnectionId, apple);
+    ok((await found(apple)) === `${stamp}-apple` && (await found(accountOf("nobody"))) === undefined,
+      "and of a disconnected one, but none for an account never seen");
+
+    await expectCode(50004, "a row is put away only inside a transaction", () =>
+      exec("usp_CalendarConnection_PutAway", { ActorUserId: PM, CalendarConnectionId: a }));
+
+    const row = (await connect(first)).CalendarConnectionId;
+    await exec("usp_CalendarConnection_RecordAttempt", {
+      ActorUserId: PM, CalendarConnectionId: row, RowVer: (await forSync(PM, row)).RowVer,
+      LastError: "busy", LastErrorKind: "busy", Counts: false,
+    });
+    ok((await googles())[0].LastErrorKind === "busy", "the kind of the last error is kept");
+    await exec("usp_CalendarConnection_RecordSync", {
+      ActorUserId: PM, CalendarConnectionId: row, RowVer: (await forSync(PM, row)).RowVer, SyncToken: null, Status: "active",
+    });
+    ok((await googles())[0].LastErrorKind === null, "and a clean sync drops it");
+    await disconnect(row, first);
+  }
+
+  const newUser = async (name) => (await one("usp_User_Create", {
+    Username: `${stamp}-${name}`, PasswordHash: "placeholder-not-a-hash", DisplayName: `${stamp} ${name}`,
+    RoleId: userRole.RoleId, ActorUserId: ADMIN,
+  })).UserId;
+
+  // ---- only a person's own to-dos, which they may still read, reach their calendar ------------------
+  {
+    const mate = await newUser("mate");
+    const [{ PersonId: matePerson }] = await query(
+      "SELECT PersonId FROM app.Person WHERE UserId = @userId AND IsDeleted = 0", { userId: mate });
+    const manager = { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" };
+    const team = () => members(P1, [manager, { role: "Team member", personName: "mate", userId: mate, accessLevel: "Contributor" }]);
+    await team();
+
+    const calendarOf = (actor) => `${stamp}-own-${actor}`;
+    const connectAs = async (actor) => (await saveConnection(actor, {
+      AccountEmail: `${stamp}-own-${actor}@example.test`, CalendarId: calendarOf(actor),
+    })).CalendarConnectionId;
+    const link = (actor, id, todo) => exec("usp_CalendarEventLink_Apply", {
+      ActorUserId: actor, CalendarConnectionId: id, CalendarId: calendarOf(actor),
+      Changes: JSON.stringify([{ ...eventLink, todoItemId: todo.TodoItemId, externalEventId: `${stamp}-own-${todo.TodoItemId}` }]),
+    });
+    const todoBy = async (actor, extra = {}) => (await exec("usp_TodoItem_Create", {
+      TodoItem: `${stamp} field`, ProjectId: P1, DueDate: d(3), ActorUserId: actor, ...extra,
+    }))[0][0];
+    const listed = async (actor, todo) => (await exec("usp_Todo_ListCalendar", {
+      ActorUserId: actor, From: d(0), To: d(30), OnlyMine: 1,
+    }))[0].some((row) => row.TodoItemId === todo.TodoItemId);
+    const goesOut = async (actor, id, todo, expected, label) => {
+      ok((await listed(actor, todo)) === expected, `${label}: ${expected ? "" : "not "}read for the calendar`);
+      if (expected) await link(actor, id, todo);
+      else await expectCode(50003, `${label}: a link is refused`, () => link(actor, id, todo));
+    };
+
+    const connection = await connectAs(mate);
+    const readable = await todoBy(PM);
+    const mine = await todoBy(mate);
+    const assigned = await todoBy(PM, { AssigneePersonId: matePerson });
+    const namesake = await one("usp_Person_Create", { ActorUserId: ADMIN, DisplayName: `${stamp} mate` });
+    const theirNamesake = await todoBy(ADMIN, { AssigneePersonId: namesake.PersonId });
+    await goesOut(mate, connection, readable, false, "a to-do they can only read");
+    await goesOut(mate, connection, mine, true, "their own to-do");
+    await goesOut(mate, connection, assigned, true, "a to-do assigned to them");
+    await goesOut(mate, connection, theirNamesake, false, "a to-do of a namesake without their account");
+
+    const overdue = async () => (await exec("usp_CalendarEventLink_List", {
+      ActorUserId: mate, CalendarConnectionId: connection, WindowFrom: d(10),
+    }))[0].find((l) => l.TodoItemId === mine.TodoItemId).OverdueDay;
+    ok((await overdue()) !== null, "an overdue event of their own is kept");
+    const allow = (overrides) => exec("usp_ProjectPermission_Set", {
+      ProjectId: P1, UserId: mate, OverridesJson: JSON.stringify(overrides), ActorUserId: PM,
+    });
+    await allow([{ module: "todo-items", verb: "read", allowed: false }]);
+    await goesOut(mate, connection, mine, false, "to-do reading withdrawn");
+    await goesOut(mate, connection, assigned, false, "to-do reading withdrawn, assigned");
+    ok((await overdue()) === null, "and the overdue event is no longer kept");
+    await allow([]);
+    await members(P1, [manager]);
+    await goesOut(mate, connection, mine, false, "off the project");
+    await goesOut(mate, connection, assigned, false, "off the project, assigned");
+    ok((await overdue()) === null, "nor is the overdue event of someone off the project");
+    await team();
+
+    const removed = await todoBy(mate);
+    await exec("usp_TodoItem_Delete", { TodoItemId: removed.TodoItemId, RowVer: removed.RowVer, ActorUserId: PM });
+    await goesOut(mate, connection, removed, false, "a deleted to-do");
+
+    const adminConnection = await connectAs(ADMIN);
+    await goesOut(ADMIN, adminConnection, mine, false, "an administrator, who reads everything");
+    await exec("usp_CalendarConnection_Delete", { ActorUserId: ADMIN, CalendarConnectionId: adminConnection });
+  }
+
+  // ---- an account that is turned off keeps no calendar connection -----------------------------------
+  {
+    const id = await newUser("leaver");
+    const read = () => one("usp_User_GetById", { UserId: id, ActorUserId: ADMIN });
+    const deactivate = async () =>
+      exec("usp_User_Deactivate", { UserId: id, RowVer: (await read()).RowVer, ActorUserId: ADMIN });
+    const address = (name) => ({
+      AccountEmail: `${stamp}-leaver-${name}@example.test`, AccountEmailHash: hashOf().toString("hex"),
+    });
+    // The second Google account puts the first away, so one row is disconnected.
+    const accounts = [["google", address("old")], ["google", address("now")], ["icloud", address("apple")]];
+    const connect = ([Provider, account]) => saveConnection(id, { Provider, ...account });
+    const connectAll = async () => {
+      const ids = [];
+      for (const account of accounts) ids.push((await connect(account)).CalendarConnectionId);
+      return ids;
+    };
+    const nothingKept = async () => {
+      const found = await Promise.all(accounts.map(([Provider, account]) =>
+        one("usp_CalendarConnection_FindCalendar", { ActorUserId: id, Provider, ...account })));
+      return found.every((row) => row === undefined) && (await myCalendars(id)).length === 0;
+    };
+
+    const routes = [["deactivated", deactivate], ["switched off in the account form", () => setActive(0, id)]];
+    for (const [route, turnOff] of routes) {
+      const ids = await connectAll();
+      const [, current, apple] = ids;
+      await exec("usp_CalendarConnection_RecordSync", {
+        ActorUserId: id, CalendarConnectionId: apple, RowVer: (await forSync(id, apple)).RowVer,
+        SyncToken: null, Status: "reconnect", CalendarId: null,
+      });
+      const [[own]] = await exec("usp_TodoItem_Create", { TodoItem: `${stamp} leaving`, DueDate: d(3), ActorUserId: id });
+      const change = { ...eventLink, todoItemId: own.TodoItemId, externalEventId: `${stamp}-leaving-${own.TodoItemId}` };
+      const save = () => exec("usp_CalendarEventLink_Apply", {
+        ActorUserId: id, CalendarConnectionId: current, CalendarId: `${stamp}-calendar`,
+        Changes: JSON.stringify([change]),
+      });
+      await save();
+      const running = await forSync(id, current);
+      const stale = { ActorUserId: id, CalendarConnectionId: current, RowVer: running.RowVer };
+
+      await turnOff();
+      ok(await nothingKept(), `${route}: every connection goes, the disconnected one too`);
+      await expectCode(50001, `${route}: no sync can read one`, () => forSync(id, current));
+      await expectCode(50001, `${route}: a running sync cannot record its result`, () =>
+        exec("usp_CalendarConnection_RecordSync", {
+          ...stale, SyncToken: "late", Status: "active", CalendarId: null, EncryptedRefreshToken: crypto.randomBytes(48),
+        }));
+      await expectCode(50001, `${route}: nor a failed try`, () =>
+        exec("usp_CalendarConnection_RecordAttempt", { ...stale, EncryptedRefreshToken: crypto.randomBytes(48) }));
+      await expectCode(50001, `${route}: nor a new calendar`, () =>
+        exec("usp_CalendarConnection_SetCalendar", { ...stale, CalendarId: `${stamp}-late` }));
+      await expectCode(50001, `${route}: nor an event link`, save);
+      await expectCode(50003, `${route}: a sign-in that finishes late is refused`, () => connect(accounts[1]));
+      await setActive(1, id);
+      ok(await nothingKept(), `${route}: reactivating brings nothing back`);
+
+      const audit = await query(
+        `SELECT EntityDisplayName, BeforeJson, AfterJson FROM audit.AuditLog
+         WHERE EntityName = N'app.CalendarConnection' AND Action = N'Delete'
+           AND EntityId IN (SELECT value FROM STRING_SPLIT(@ids, N','))`,
+        { ids: ids.join(",") });
+      ok(audit.length === ids.length && !JSON.stringify(audit).includes("@"),
+        `${route}: each removal is audited, without the address`);
+    }
+
+    await connectAll();
+    await exec("usp_User_SetPassword", { UserId: id, PasswordHash: "placeholder-not-a-hash", ActorUserId: id });
+    ok((await myCalendars(id)).length === 2, "a new password keeps the calendars connected");
+    await exec("usp_User_SetPassword", { UserId: id, PasswordHash: "placeholder-not-a-hash", ActorUserId: ADMIN });
+    ok((await myCalendars(id)).length === 2, "and so does a reset by an administrator");
+
+    for (let round = 0; round < 5; round += 1) {
+      await setActive(1, id);
+      const row = await read();
+      const [off, ...saves] = await Promise.allSettled([
+        exec("usp_User_Deactivate", { UserId: id, RowVer: row.RowVer, ActorUserId: ADMIN }),
+        ...accounts.map(connect),
+      ]);
+      ok(off.status === "fulfilled" && saves.every((call) => call.status === "fulfilled" || call.reason.number === 50003),
+        "a sign-in and a deactivation at the same moment take turns");
+      ok(await nothingKept(), "and no connection is left behind");
+    }
+  }
 });

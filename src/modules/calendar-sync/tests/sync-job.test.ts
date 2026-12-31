@@ -66,6 +66,14 @@ describe("syncAllConnections", () => {
     });
   });
 
+  it("counts a calendar that stopped a sync as failed", async () => {
+    mocks.listActiveConnections.mockResolvedValue(connections(2));
+    mocks.syncConnection
+      .mockResolvedValueOnce({ state: "busy", provider: "google" })
+      .mockResolvedValueOnce({ state: "elsewhere" });
+    expect(await syncAllConnections(runtime, deps)).toMatchObject({ failed: 1, notSetUp: 1 });
+  });
+
   it("keeps going past a failed connection and logs only its id and a safe reason", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const refresh = randomBytes(16).toString("hex");
@@ -89,13 +97,13 @@ describe("syncAllConnections", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.listActiveConnections.mockResolvedValue(connections(1));
     mocks.syncConnection.mockRejectedValue(
-      new CalendarError("unavailable", "The calendar service could not be reached."),
+      new CalendarError("unreachable", "The calendar service could not be reached."),
     );
     await syncAllConnections(runtime, deps);
     expect(error).toHaveBeenCalledWith("[calendar-sync] background sync failed:", {
       calendarConnectionId: 100,
       name: "CalendarError",
-      kind: "unavailable",
+      kind: "unreachable",
       message: "The calendar service could not be reached.",
     });
     error.mockRestore();

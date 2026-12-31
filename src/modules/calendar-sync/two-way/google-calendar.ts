@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { type IcsWhen, nextDay } from "../ics";
 import {
@@ -8,6 +9,8 @@ import {
   MAX_PAGES,
   type OutboundEvent,
   type RemoteChange,
+  type SavedEvent,
+  calendarError,
   calendarFetch,
   calendarJson,
   ignoreMissing,
@@ -15,6 +18,7 @@ import {
   utcInstant,
 } from "./calendar-port";
 import type { FetchLike } from "./oauth-client";
+import { createPace, type Pace } from "./pacing";
 
 const API = "https://www.googleapis.com/calendar/v3";
 
@@ -36,7 +40,7 @@ const calendarSchema = z.object({ id: z.string().min(1) });
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success)
-    throw new CalendarError("unavailable", "The calendar sent an unexpected answer.");
+    throw new CalendarError("unreachable", "The calendar sent an unexpected answer.");
   return result.data;
 }
 
@@ -73,9 +77,16 @@ function changeOf(item: z.infer<typeof eventSchema>): RemoteChange {
     : { id: item.id, removed: true };
 }
 
-export function googleCalendar(fetchImpl: FetchLike, accessToken: string): CalendarPort {
+/** A second id of the app's own, for when the first can no longer be brought back. */
+const spareKey = (key: string) => createHash("sha256").update(`spare:${key}`).digest("hex");
+
+export function googleCalendar(
+  fetchImpl: FetchLike,
+  accessToken: string,
+  { timeZone, pace = createPace() }: { timeZone?: string; pace?: Pace } = {},
+): CalendarPort {
   const call = (path: string, request: CalendarRequest) =>
-    calendarFetch(fetchImpl, accessToken, `${API}${path}`, request);
+    calendarFetch(fetchImpl, accessToken, `${API}${path}`, request, pace);
   const calendarPath = (calendarId: string) => `/calendars/${encodeURIComponent(calendarId)}`;
   const eventPath = (calendarId: string, eventId: string) =>
     `${calendarPath(calendarId)}/events/${encodeURIComponent(eventId)}`;
@@ -94,6 +105,31 @@ export function googleCalendar(fetchImpl: FetchLike, accessToken: string): Calen
     return { id: saved.id, etag: saved.etag ?? null, cancelled: saved.status === "cancelled" };
   }
 
+  /** The event under this id, made or brought back; null when Google will give neither. */
+  async function claim(
+    calendarId: string,
+    id: string,
+    event: OutboundEvent,
+  ): Promise<SavedEvent | null> {
+    try {
+      const made = await write("POST", `${calendarPath(calendarId)}/events`, {
+        id,
+        ...eventBody(event),
+      });
+      return { id: made.id, etag: made.etag };
+    } catch (error) {
+      if (!(error instanceof CalendarError) || error.kind !== "exists") throw error;
+    }
+    // Google never frees an id, so a deleted event's id is taken too: bring that event back.
+    try {
+      const revived = await write("PUT", eventPath(calendarId, id), eventBody(event));
+      return revived.cancelled ? null : { id: revived.id, etag: revived.etag };
+    } catch (error) {
+      if (error instanceof CalendarError && isGone(error)) return null;
+      throw error;
+    }
+  }
+
   return {
     async ensureCalendar(knownId) {
       if (knownId) {
@@ -101,12 +137,17 @@ export function googleCalendar(fetchImpl: FetchLike, accessToken: string): Calen
           await call(calendarPath(knownId), { method: "GET" });
           return knownId;
         } catch (error) {
-          if (!(error instanceof CalendarError && error.kind === "missing")) throw error;
+          // Gone, or out of this sign-in's reach. No other refusal may make a second calendar.
+          const lost =
+            error instanceof CalendarError &&
+            (isGone(error) || (error.status === 403 && error.reason === "forbidden"));
+          if (!lost) throw error;
         }
       }
       const created = await call("/calendars", {
         method: "POST",
-        body: { summary: CALENDAR_NAME },
+        body: { summary: CALENDAR_NAME, timeZone },
+        once: true,
       });
       return parse(calendarSchema, await calendarJson(created)).id;
     },
@@ -128,7 +169,11 @@ export function googleCalendar(fetchImpl: FetchLike, accessToken: string): Calen
         if (!body.nextPageToken) break;
         pageToken = body.nextPageToken;
       }
-      throw new CalendarError("unavailable", "The calendar sent more changes than one sync reads.");
+      // Read afresh rather than be stuck behind a cursor whose changes no longer fit.
+      throw new CalendarError(
+        cursor === null ? "unreachable" : "cursor-expired",
+        "The calendar sent more changes than one sync reads.",
+      );
     },
 
     async readEvent(calendarId, eventId) {
@@ -143,26 +188,10 @@ export function googleCalendar(fetchImpl: FetchLike, accessToken: string): Calen
     },
 
     async createEvent(calendarId, event, { key }) {
-      const path = `${calendarPath(calendarId)}/events`;
-      try {
-        const { id, etag } = await write("POST", path, { id: key, ...eventBody(event) });
-        return { id, etag };
-      } catch (error) {
-        if (!(error instanceof CalendarError) || error.kind !== "exists") throw error;
-      }
-      // Google never frees an id, so a deleted event's id is taken too: bring that event back.
-      try {
-        const { id, etag, cancelled } = await write(
-          "PUT",
-          eventPath(calendarId, key),
-          eventBody(event),
-        );
-        if (!cancelled) return { id, etag };
-      } catch (error) {
-        if (!(error instanceof CalendarError) || !isGone(error)) throw error;
-      }
-      const { id, etag } = await write("POST", path, eventBody(event));
-      return { id, etag };
+      const saved =
+        (await claim(calendarId, key, event)) ?? (await claim(calendarId, spareKey(key), event));
+      if (saved) return saved;
+      throw calendarError("item");
     },
 
     async updateEvent(calendarId, existing, event) {

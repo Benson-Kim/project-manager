@@ -65,6 +65,16 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it("doubles every character PowerShell takes as a single quote", () => {
+  const text = buildElevatedBootstrap({
+    powershell: "p",
+    script: { name: "provision.ps1", source: "C:\\O\u2019Brien\\p.ps1", sha256: HASH("a") },
+    args: ["a\u2018b\u201ac\u201bd'e"],
+  });
+  expect(text).toContain("'C:\\O\u2019\u2019Brien\\p.ps1'");
+  expect(text).toContain("'a\u2018\u2018b\u201a\u201ac\u201b\u201bd''e'");
+});
+
 describe("the elevated run starts from a folder only administrators can write", () => {
   const input = {
     powershell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",

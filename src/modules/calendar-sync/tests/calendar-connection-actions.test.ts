@@ -25,6 +25,7 @@ const repo = vi.hoisted(() => ({
   saveCalendarConnection: vi.fn(),
   deleteCalendarConnection: vi.fn(),
   getConnectionForSync: vi.fn(),
+  findAccountCalendar: vi.fn(),
 }));
 vi.mock("../repository/calendar-connection", () => repo);
 
@@ -54,7 +55,9 @@ import {
   syncCalendarConnectionAction,
 } from "../actions/connections";
 import { resetRateLimits } from "@/lib/rate-limit";
+import { holdOff, isHeld } from "../holds";
 import { calendarSyncRuntime } from "../sync-runtime";
+import { accountHashes } from "../two-way/account-identity";
 import { CalendarError } from "../two-way/calendar-port";
 import { openPending, PENDING_COOKIE } from "../two-way/pending-authorization";
 
@@ -67,12 +70,13 @@ function configure({ clients = true }: { clients?: boolean } = {}) {
   vi.stubEnv("CALENDAR_MICROSOFT_CLIENT_ID", clients ? "microsoft-client" : "");
 }
 
-function stored(provider: "google" | "icloud", plain: string) {
+function stored(provider: "google" | "microsoft" | "icloud", plain: string) {
   const { cipher } = calendarSyncRuntime();
   return {
     calendarConnectionId: 7,
     userId: 3,
     provider,
+    accountEmail: "pat@example.com",
     sealedRefreshToken: cipher!.seal(plain, { userId: 3, purpose: provider }),
   };
 }
@@ -83,6 +87,8 @@ beforeEach(() => {
   licence.readOnly = false;
   configure();
   icloudCalendar.mockReturnValue({ ensureCalendar });
+  repo.listMyCalendarConnections.mockResolvedValue([]);
+  repo.findAccountCalendar.mockResolvedValue(null);
   repo.saveCalendarConnection.mockImplementation((_actor, input) =>
     Promise.resolve({
       calendarConnectionId: 9,
@@ -140,6 +146,95 @@ describe("calendar connection actions", () => {
     expect(pending.provider).toBe("google");
   });
 
+  const signInUrl = async () => {
+    const result = await startCalendarConnectAction({ provider: "google" });
+    if (!result.ok || result.data.outcome !== "redirect")
+      throw new Error("expected a sign-in address");
+    return new URL(result.data.url);
+  };
+
+  it("lets the person choose the account, hinting at the one connected", async () => {
+    const first = await signInUrl();
+    expect(first.searchParams.get("prompt")).toBe("consent select_account");
+    expect(first.searchParams.has("login_hint")).toBe(false);
+
+    repo.listMyCalendarConnections.mockResolvedValue([
+      { provider: "google", accountEmail: "pat@example.com" },
+    ]);
+    expect((await signInUrl()).searchParams.get("login_hint")).toBe("pat@example.com");
+  });
+
+  it("opens the iCloud calendar this account already has instead of making another", async () => {
+    repo.findAccountCalendar.mockResolvedValue("kept-calendar");
+    ensureCalendar.mockResolvedValue("kept-calendar");
+
+    await connectIcloudAction({ appleId: "pat@example.com", appPassword: appPassword() });
+
+    expect(ensureCalendar).toHaveBeenCalledWith("kept-calendar");
+    const { emailHash } = accountHashes(calendarSyncRuntime().cipher!, "icloud", {
+      email: "pat@example.com",
+      subject: null,
+    });
+    expect(repo.findAccountCalendar).toHaveBeenCalledWith(3, {
+      provider: "icloud",
+      accountEmail: "pat@example.com",
+      emailHash,
+      subjectHash: null,
+    });
+    expect(repo.saveCalendarConnection.mock.calls[0][1]).toMatchObject({
+      calendarId: "kept-calendar",
+      emailHash,
+      clientIdHash: null,
+    });
+  });
+
+  it.each([
+    ["none was connected", [] as { calendarConnectionId: number; provider: string }[], false],
+    ["it replaced another", [{ calendarConnectionId: 4, provider: "icloud" }], true],
+    ["it renewed the same one", [{ calendarConnectionId: 9, provider: "icloud" }], false],
+  ])("says whether another iCloud account was replaced: %s", async (_name, rows, another) => {
+    repo.listMyCalendarConnections.mockResolvedValue(
+      rows.map((row) => ({ ...row, accountEmail: "sam@example.com" })),
+    );
+    ensureCalendar.mockResolvedValue("modulus-todos");
+
+    const result = await connectIcloudAction({
+      appleId: "pat@example.com",
+      appPassword: appPassword(),
+    });
+
+    expect(result).toMatchObject({ ok: true, data: { anotherAccount: another } });
+  });
+
+  it.each([
+    ["google", "revoked", "done"],
+    ["microsoft", "not-offered", "not-offered"],
+    ["icloud", "not-offered", "not-offered"],
+  ] as const)("says whether access was withdrawn: %s", async (provider, answer, revocation) => {
+    repo.getConnectionForSync.mockResolvedValue(stored(provider, "old-grant"));
+    revokeAtProvider.mockResolvedValue(answer);
+
+    const result = await deleteCalendarConnectionAction({ calendarConnectionId: 7 });
+
+    expect(result).toEqual({ ok: true, data: { revocation } });
+    const { emailHash } = accountHashes(calendarSyncRuntime().cipher!, provider, {
+      email: "pat@example.com",
+      subject: null,
+    });
+    expect(repo.deleteCalendarConnection).toHaveBeenCalledWith(3, 7, emailHash);
+  });
+
+  it("disconnects and says access was not withdrawn when the token cannot be opened", async () => {
+    repo.getConnectionForSync.mockResolvedValue(stored("google", "old-grant"));
+    configure();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const result = await deleteCalendarConnectionAction({ calendarConnectionId: 7 });
+
+    expect(result).toEqual({ ok: true, data: { revocation: "failed" } });
+    expect(repo.deleteCalendarConnection).toHaveBeenCalledWith(3, 7, expect.any(String));
+  });
+
   it("refuses a provider it does not know", async () => {
     const result = await startCalendarConnectAction({ provider: "yahoo" } as never);
 
@@ -172,7 +267,7 @@ describe("calendar connection actions", () => {
   });
 
   it("keeps an iCloud password Apple refused out of the database", async () => {
-    ensureCalendar.mockRejectedValue(new CalendarError("rejected", "401"));
+    ensureCalendar.mockRejectedValue(new CalendarError("signin", "401"));
 
     const result = await connectIcloudAction({
       appleId: "pat@example.com",
@@ -183,8 +278,35 @@ describe("calendar connection actions", () => {
     expect(repo.saveCalendarConnection).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["refused", "iCloud did not allow this. Your account or organisation may block it."],
+    ["item", "iCloud did not allow this. Your account or organisation may block it."],
+    ["busy", "Could not connect the calendar just now. Try again."],
+    ["unreachable", "Could not connect the calendar just now. Try again."],
+  ] as const)("never calls a %s answer a wrong password", async (kind, message) => {
+    ensureCalendar.mockRejectedValue(new CalendarError(kind, "no"));
+
+    const result = await connectIcloudAction({
+      appleId: "pat@example.com",
+      appPassword: appPassword(),
+    });
+
+    expect(result).toMatchObject({ ok: true, data: { outcome: "refused", message } });
+    expect(repo.saveCalendarConnection).not.toHaveBeenCalled();
+  });
+
+  it("drops the wait a provider asked for when the account is connected again", async () => {
+    const now = new Date();
+    holdOff(9, new CalendarError("busy", "429", { retryAfterMs: 600_000 }), now);
+    ensureCalendar.mockResolvedValue("modulus-todos");
+
+    await connectIcloudAction({ appleId: "pat@example.com", appPassword: appPassword() });
+
+    expect(isHeld(9, now)).toBe(false);
+  });
+
   it("stops trying Apple IDs after five in a minute", async () => {
-    ensureCalendar.mockRejectedValue(new CalendarError("rejected", "401"));
+    ensureCalendar.mockRejectedValue(new CalendarError("signin", "401"));
     const attempt = () =>
       connectIcloudAction({ appleId: "pat@example.com", appPassword: appPassword() });
     for (let i = 0; i < 5; i += 1) await attempt();
@@ -223,7 +345,7 @@ describe("calendar connection actions", () => {
     expect(revokeAtProvider.mock.invocationCallOrder[0]).toBeLessThan(
       repo.deleteCalendarConnection.mock.invocationCallOrder[0],
     );
-    expect(repo.deleteCalendarConnection).toHaveBeenCalledWith(3, 7);
+    expect(repo.deleteCalendarConnection).toHaveBeenCalledWith(3, 7, expect.any(String));
   });
 
   it("still forgets the connection when the provider cannot be reached", async () => {
@@ -233,8 +355,8 @@ describe("calendar connection actions", () => {
 
     const result = await deleteCalendarConnectionAction({ calendarConnectionId: 7 });
 
-    expect(result.ok).toBe(true);
-    expect(repo.deleteCalendarConnection).toHaveBeenCalledWith(3, 7);
+    expect(result).toEqual({ ok: true, data: { revocation: "failed" } });
+    expect(repo.deleteCalendarConnection).toHaveBeenCalledWith(3, 7, expect.any(String));
   });
 
   it("never revokes or deletes someone else's connection", async () => {
@@ -272,19 +394,18 @@ describe("calendar connection actions", () => {
 
   it("still lists and disconnects the person's own connections while the licence is read-only", async () => {
     licence.readOnly = true;
-    repo.listMyCalendarConnections.mockResolvedValue([]);
     repo.getConnectionForSync.mockResolvedValue(stored("icloud", "apple-pass"));
 
     expect(await listCalendarConnectionsAction({})).toMatchObject({ ok: true });
     expect(await deleteCalendarConnectionAction({ calendarConnectionId: 7 })).toMatchObject({
       ok: true,
     });
-    expect(repo.deleteCalendarConnection).toHaveBeenCalledWith(3, 7);
+    expect(repo.deleteCalendarConnection).toHaveBeenCalledWith(3, 7, expect.any(String));
   });
 
   it("turns an outage into a plain message without details", async () => {
     syncConnection.mockRejectedValue(
-      new CalendarError("unavailable", "503 at https://example.invalid"),
+      new CalendarError("unreachable", "503 at https://example.invalid"),
     );
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);

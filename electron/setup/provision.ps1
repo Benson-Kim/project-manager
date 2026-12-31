@@ -1182,6 +1182,17 @@ END;
 IF DATABASE_PRINCIPAL_ID(N''app_executor'') IS NULL CREATE ROLE [app_executor];
 GRANT EXECUTE ON SCHEMA::[dbo] TO [app_executor];
 DECLARE @webPrincipal SYSNAME = (SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N''$WebLogin''));
+DECLARE @staleId INT = (SELECT principal_id FROM sys.database_principals WHERE name = N''$WebLogin'' AND type <> N''R'');
+IF @webPrincipal IS NULL AND @staleId IS NOT NULL
+BEGIN
+    DECLARE @drop NVARCHAR(MAX) = N'''';
+    SELECT @drop += N''ALTER AUTHORIZATION ON SCHEMA::'' + QUOTENAME(name) + N'' TO dbo;''
+    FROM sys.schemas WHERE principal_id = @staleId;
+    SELECT @drop += N''ALTER AUTHORIZATION ON ROLE::'' + QUOTENAME(name) + N'' TO dbo;''
+    FROM sys.database_principals WHERE type = N''R'' AND owning_principal_id = @staleId;
+    SET @drop += N''DROP USER [$WebLogin];'';
+    EXEC(@drop);
+END;
 IF @webPrincipal IS NULL BEGIN CREATE USER [$WebLogin] FOR LOGIN [$WebLogin]; SET @webPrincipal = N''$WebLogin''; END;
 IF ISNULL(IS_ROLEMEMBER(N''app_executor'', @webPrincipal), 0) = 0
 BEGIN
@@ -1270,7 +1281,12 @@ SELECT 1;
   try { Invoke-Sql $appCs 'SELECT 1' | Out-Null } catch {
     throw [ProvisionError]::new(50, "The app login could not connect: $($_.Exception.Message)")
   }
-  $webCs = "Server=tcp:127.0.0.1,$Port;Database=$Database;User ID=$WebLogin;Password=$webPassword;Connect Timeout=30"
+  # An unfinished restore leaves the database open to its owner only, until the app finishes it.
+  $webDatabase = $Database
+  if ((Invoke-Sql $adminCs "SELECT user_access_desc FROM sys.databases WHERE name = N'$Database';") -eq 'RESTRICTED_USER') {
+    $webDatabase = 'master'
+  }
+  $webCs = "Server=tcp:127.0.0.1,$Port;Database=$webDatabase;User ID=$WebLogin;Password=$webPassword;Connect Timeout=30"
   try { Invoke-Sql $webCs 'SELECT 1' | Out-Null } catch {
     throw [ProvisionError]::new(50, "The web login could not connect: $($_.Exception.Message)")
   }

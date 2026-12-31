@@ -19,6 +19,14 @@ function fakeFetch(...answers: Array<{ status: number; body?: unknown }>) {
 }
 
 const access = () => randomBytes(16).toString("hex");
+/** A pace that never waits and never asks again. */
+const pace = {
+  reading: () => true,
+  startWriting: () => undefined,
+  open: () => true,
+  offset: () => 0,
+  retry: async () => false,
+};
 const window = { from: "2026-12-01", to: "2026-12-31" };
 const header = (call: Call, name: string) => (call.init.headers as Record<string, string>)[name];
 
@@ -115,13 +123,13 @@ describe("google calendar", () => {
     ).toBe("none");
     expect(
       await kindOf(
-        googleCalendar(fakeFetch({ status: 503 }).fetchImpl, access()).pullChanges(
+        googleCalendar(fakeFetch({ status: 503 }).fetchImpl, access(), { pace }).pullChanges(
           "c",
           "t",
           window,
         ),
       ),
-    ).toBe("unavailable");
+    ).toBe("busy");
   });
 
   const TO_DO = {
@@ -155,7 +163,9 @@ describe("google calendar", () => {
       });
       const saved = await googleCalendar(fetchImpl, access()).createEvent("c", TO_DO, KEY);
       expect(saved.id).toBe("fresh");
-      expect(JSON.parse(String(calls[2].init.body)).id).toBeUndefined();
+      const spare = JSON.parse(String(calls[2].init.body)).id;
+      expect(spare).toMatch(/^[0-9a-f]{64}$/);
+      expect(spare).not.toBe(KEY.key);
     }
   });
 
@@ -170,7 +180,7 @@ describe("google calendar", () => {
 
   it("reads one event by its id: gone, deleted or where it is now", async () => {
     const read = (reply: Parameters<typeof fakeFetch>[0]) =>
-      googleCalendar(fakeFetch(reply).fetchImpl, access()).readEvent("c", "e");
+      googleCalendar(fakeFetch(reply).fetchImpl, access(), { pace }).readEvent("c", "e");
     expect(await read({ status: 404 })).toEqual({ id: "e", removed: true });
     expect(await read({ status: 200, body: { id: "e", status: "cancelled" } })).toEqual({
       id: "e",
@@ -180,7 +190,7 @@ describe("google calendar", () => {
       await read({ status: 200, body: { id: "e", start: { date: "2026-12-05" } } }),
     ).toMatchObject({ removed: false, when: { kind: "day", day: "2026-12-05" } });
     expect(await read({ status: 200, body: { id: "e" } })).toBeNull();
-    expect(await kindOf(read({ status: 503 }))).toBe("unavailable");
+    expect(await kindOf(read({ status: 503 }))).toBe("busy");
   });
 
   it("creates the app calendar again when the stored one is gone", async () => {
@@ -190,6 +200,20 @@ describe("google calendar", () => {
     );
     expect(await googleCalendar(fetchImpl, access()).ensureCalendar("old-cal")).toBe("new-cal");
     expect(JSON.parse(String(calls[1].init.body))).toEqual({ summary: "Modulus to-dos" });
+  });
+
+  const refusal = (reason: string) => ({ status: 403, body: { error: { errors: [{ reason }] } } });
+
+  it("replaces a calendar that is deleted or out of reach, and no other refused one", async () => {
+    for (const answer of [{ status: 410 }, refusal("forbidden")]) {
+      const { fetchImpl } = fakeFetch(answer, { status: 200, body: { id: "new-cal" } });
+      expect(await googleCalendar(fetchImpl, access()).ensureCalendar("old-cal")).toBe("new-cal");
+    }
+    const { calls, fetchImpl } = fakeFetch(refusal("domainPolicy"));
+    expect(await kindOf(googleCalendar(fetchImpl, access()).ensureCalendar("old-cal"))).toBe(
+      "refused",
+    );
+    expect(calls).toHaveLength(1);
   });
 });
 
@@ -218,7 +242,7 @@ describe("microsoft calendar", () => {
     });
     expect(
       await kindOf(microsoftCalendar(fetchImpl, access()).pullChanges("c", null, window)),
-    ).toBe("rejected");
+    ).toBe("unreachable");
     expect(calls).toHaveLength(1);
   });
 

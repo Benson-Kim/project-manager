@@ -3,6 +3,8 @@
 -- rotated before the failure. The last success and the change token stay as they were.
 -- @LastError: why it failed; three failures in a row turn an active connection to 'error', which the
 -- background sync keeps trying. NULL notes a try that says nothing about the connection's health.
+-- @LastErrorKind: what kind of problem @LastError says it is; NULL for one with no sentence of its own.
+-- @Counts: 0 keeps @LastError for the owner to read without counting it as a failure.
 -- @RowVer: another sync of the account that finished first stands.
 -- Access: own rows only. THROW 50001 NOT_FOUND, 50003 FORBIDDEN_ROW, 50002 CONFLICT.
 USE ProjectManager;
@@ -12,7 +14,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_CalendarConnection_RecordAttempt
     @CalendarConnectionId  INT,
     @RowVer                BINARY(8),
     @EncryptedRefreshToken VARBINARY(4000) = NULL,
-    @LastError             NVARCHAR(400) = NULL
+    @LastError             NVARCHAR(400) = NULL,
+    @Counts                BIT = 1,
+    @LastErrorKind         NVARCHAR(20) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -34,11 +38,13 @@ BEGIN
 
     UPDATE app.CalendarConnection
     SET LastAttemptUtc = SYSUTCDATETIME(),
-        FailedAttempts = CASE WHEN @LastError IS NULL THEN FailedAttempts ELSE FailedAttempts + 1 END,
-        Status = CASE WHEN @LastError IS NOT NULL AND Status = N'active' AND FailedAttempts + 1 >= 3
+        FailedAttempts = CASE WHEN @LastError IS NULL OR @Counts = 0 THEN FailedAttempts ELSE FailedAttempts + 1 END,
+        Status = CASE WHEN @LastError IS NOT NULL AND @Counts = 1 AND Status = N'active' AND FailedAttempts + 1 >= 3
                       THEN N'error' ELSE Status END,
         LastError = CASE WHEN @LastError IS NOT NULL AND Status <> N'reconnect'
                          THEN @LastError ELSE LastError END,
+        LastErrorKind = CASE WHEN @LastError IS NOT NULL AND Status <> N'reconnect'
+                             THEN @LastErrorKind ELSE LastErrorKind END,
         EncryptedRefreshToken = COALESCE(@EncryptedRefreshToken, EncryptedRefreshToken)
     WHERE CalendarConnectionId = @CalendarConnectionId;
 

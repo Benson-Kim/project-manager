@@ -58,7 +58,8 @@ Set these in the `desktop-release` environment on GitHub:
 | `PM_CALENDAR_MICROSOFT_CLIENT_ID` | variable | Microsoft Application (client) ID |
 
 For a local build, set the same names in the shell that runs `npm run electron:build`. The build
-stops on a value of the wrong shape, and prints which calendars are on. An installed app gets a
+stops on a value of the wrong shape, and prints which calendars are on. A release with a Google
+client ID and no secret stops too. An installed app gets a
 changed value only with its next update. People connected with the old client then connect again.
 
 ## Server edition
@@ -109,12 +110,71 @@ Each failed connection writes its own line with its number and the reason, never
 or token.
 
 - No such line for 15 minutes: the scheduler is not calling.
-- `failed` close to `attempted` on several runs: a provider is down, or the server cannot reach it.
+- `failed` close to `attempted` on several runs: a provider is down or busy, the server cannot reach
+  it, or it no longer accepts the app's registration. The connection's own line says which.
 - `notSetUp` above zero: people are connected to a provider whose client ID is missing.
+
+## After a restore from a backup
+
+A restore keeps the links between to-dos and events and marks them
+(`db/restore/mark-calendar-links.sql`). The next sync reads the whole calendar, writes the restored
+to-dos to it and makes deleted events again. It moves no to-do and takes none off the planner.
+After that sync, moves and deletions in the calendar work as before.
+
+- Events of to-dos added after the backup stay in the calendar. Delete them by hand.
+- An overdue to-do is not moved, but its event may keep a later date, or stay deleted.
+- If an overdue to-do's event shows another date, editing that event later, even only its title,
+  moves the to-do to that date.
+- A calendar disconnected after the backup comes back connected: Google should then ask to connect
+  again, but Outlook and iCloud may sync until the person disconnects again.
+- An account deactivated after the backup is active again, with its calendar, and syncs. Deactivate
+  it again.
+- A restore done by hand needs the step in [RESTORE-RUNBOOK.md](RESTORE-RUNBOOK.md) section 2.
+
+## Connecting again
+
+The same account gets its calendar and links back, also after Disconnect, so nothing is made twice,
+unless the Modulus account was deactivated in between (below).
+Disconnect removes the saved sign-in and keeps the links. The first sync after it writes the to-dos
+to the calendar again, so moves and deletions made there in the meantime are not taken over. Overdue
+to-dos are the exception, as after a restore:
+
+- An overdue to-do is not moved, but its event may keep another date, or stay deleted.
+- If an overdue to-do's event shows another date, editing that event later, even only its title,
+  moves the to-do to that date.
+
+Another account starts with its own calendar.
+
+## When an account is turned off
+
+Deactivating a person's account, in either form, deletes their saved calendar sign-ins and links,
+disconnected ones too. Events already in their calendar stay, and access is not revoked at the
+provider: they can remove it in their account settings. A reactivated person connects again and gets
+a new calendar; the old one and its events stay until they delete them. A sync already running when
+the account is deactivated saves nothing more, but may still finish sending what it had read.
+
+A password change or reset keeps calendars connected; a person can disconnect one they do not
+recognise in Settings.
 
 ## When one person's calendar stops
 
-After three failed syncs in a row the connection's status becomes `error`, and Settings tells its
-owner that sync keeps failing and when it last worked. It is still tried on every run, and the first
-sync that works clears it. A refused sign-in is different: its status is `reconnect`, it is not tried
-again, and Settings asks the owner to connect again.
+Settings tells the owner what is wrong: the calendar could not be reached, it does not accept this
+version's registration, the account or organisation blocks it, its storage is full, or some changes
+did not get through. Such a change is tried again at every sync, and the others still go.
+
+After three failed syncs in a row the connection's status becomes `error`; a rate limit does not
+count. It is still tried on every run, and the first sync that works clears it. A refused sign-in is
+different: its status is `reconnect`, it is not tried again, and Settings asks the owner to connect
+again.
+
+## Settings screen
+
+- Unconfigured providers show a greyed Connect button with the reason underneath; iCloud stays
+  available in every build.
+- On the desktop edition, starting a browser sign-in shows a waiting line until the calendar
+  connects, the sign-in is declined or cancelled, opening the browser fails, or the person starts
+  another action.
+- A connection whose sign-in was created on another computer or Windows user shows that message and
+  offers **Connect again**.
+- Disconnecting Google warns that other computers using the same Google account may need to connect
+  again.

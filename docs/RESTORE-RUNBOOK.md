@@ -64,9 +64,32 @@ folder and point `BACKUP_SOURCE_DIR` at it.
 
 ## 2. Restore the database
 
-Run **on the SQL Server host** (or `docker compose exec mssql sh` with the
-repo's `backups/` volume mounted; the script copies the set into `$BACKUP_DIR`
-and executes the NORECOVERY chain full → diff → log):
+**Stop the app container first, and start it again afterwards**
+(`docker compose stop app`, then `docker compose start app`). A calendar sync
+already running keeps what it read before the restore and can go on moving
+to-dos after it.
+
+Run **on the SQL Server host** (the script copies the set into `$BACKUP_DIR` and
+executes the NORECOVERY chain full → diff → log).
+
+**Bundled container:** it cannot be relied on to read `backups/` (backup.sh makes
+it owner-only), so copy what is needed in and remove it afterwards. From the
+repository, in this order, the last line also after a failure:
+
+```sh
+STAMP=<stamp>
+docker compose exec -u root mssql rm -rf /tmp/pm
+docker compose exec mssql mkdir -p /tmp/pm/db /tmp/pm/set /tmp/pm/work
+docker compose cp scripts mssql:/tmp/pm/scripts
+docker compose cp db/restore mssql:/tmp/pm/db/restore
+for f in backups/ProjectManager-[fdl]*-"$STAMP".*.gz; do docker compose cp "$f" mssql:/tmp/pm/set/; done
+docker compose exec -u root mssql chown -R mssql /tmp/pm
+docker compose exec -e DB_SERVER=localhost -e BACKUP_SOURCE_DIR=/tmp/pm/set -e BACKUP_DIR=/tmp/pm/work \
+  mssql sh -c 'PATH="$PATH:/opt/mssql-tools18/bin" sh /tmp/pm/scripts/restore.sh "$1"' restore "$STAMP"
+docker compose exec -u root mssql rm -rf /tmp/pm   # the copied set holds all the data
+```
+
+**On the host:**
 
 ```sh
 export DB_SERVER=localhost DB_ADMIN_USER=sa DB_ADMIN_PASSWORD=... \
@@ -77,7 +100,32 @@ sh scripts/restore.sh <stamp> PM_Verify  # or restore side-by-side first
 
 Order enforced by the script: `RESTORE DATABASE ... full WITH NORECOVERY` →
 `diff WITH NORECOVERY` → `RESTORE LOG ... WITH RECOVERY` (diff/log optional —
-the script degrades gracefully), then `MULTI_USER`.
+the script degrades gracefully), then marks the calendar links
+(`db/restore/mark-calendar-links.sql`) and only then `MULTI_USER`. Until then the
+database is in `RESTRICTED_USER`, which keeps the app out. Run the script from a
+full copy of the repository: it stops before touching anything when that file is
+missing. If marking fails, fix the cause and run the script again.
+
+**Restoring by hand** (SSMS, your own `RESTORE` statements, point-in-time): add
+`RESTRICTED_USER` to the statement that uses `RECOVERY`, then run both of these
+before anyone uses the database, whatever the backup's age:
+
+```sh
+export SQLCMDPASSWORD="$DB_ADMIN_PASSWORD"
+sqlcmd -S localhost -U sa -C -b -I -d ProjectManager -i db/restore/mark-calendar-links.sql
+sqlcmd -S localhost -U sa -C -b -Q "ALTER DATABASE ProjectManager SET MULTI_USER;"
+```
+
+Skipping this lets the next calendar sync move restored to-dos back to where the
+calendar has them, or take them off the planner.
+
+**What people see in their calendars afterwards.** The next sync writes the
+restored to-dos to the calendar again and makes deleted events again. Moves and
+deletions made in the calendar between the backup and that sync are not applied.
+Events of to-dos added after the backup stay in the calendar; people delete them
+by hand. An overdue to-do is not moved, but its event may keep a later date, or
+stay deleted if it was deleted. Editing an event left on a later date, even only
+its title, then moves the to-do to that date.
 
 **Onto a new SQL Server** (the old one is gone), the database's `pm_web` user
 has no matching login there and the app cannot sign in. Recreate the login and
@@ -130,4 +178,4 @@ server that holds the backup files.
 | Bad deploy / data corruption | Restore latest set side-by-side (`PM_Verify`), verify, then swap (restore over `ProjectManager`). |
 | Server/volume lost | New SQL Server container → copy the set back from off-site → `scripts/restore.sh <latest>` → `scripts/restore-files.sh <latest>` → `scripts/db-apply.sh --login-only` (§2) → point app at it. RTO ≤ 30 min. |
 | Off-site target unavailable | The local `BACKUP_OUT_DIR` holds the last `BACKUP_RETAIN_DAYS` (30) days of sets. |
-| Need point-in-time | Restore full+diff `WITH NORECOVERY`, then `RESTORE LOG ... WITH STOPAT = '<utc-time>', RECOVERY`. |
+| Need point-in-time | Restore full+diff `WITH NORECOVERY`, then `RESTORE LOG ... WITH STOPAT = '<utc-time>', RECOVERY, RESTRICTED_USER`, then mark the calendar links (§2, restoring by hand). |

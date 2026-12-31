@@ -104,11 +104,15 @@ module.exports = {
   ],
 
   extraResources: [
-    { from: r("db"), to: "db", filter: ["migrations/*.sql", "procs/**/*.sql", "seed/*.sql"] },
+    {
+      from: r("db"),
+      to: "db",
+      filter: ["migrations/*.sql", "procs/**/*.sql", "seed/*.sql", "restore/*.sql"],
+    },
     {
       from: r("electron", "setup"),
       to: "setup",
-      filter: ["provision.ps1", "remove-all-users-install.ps1"],
+      filter: ["provision.ps1", "remove-all-users-install.ps1", "stage-restore.ps1"],
     },
     ...(fullInstaller
       ? [

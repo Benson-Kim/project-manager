@@ -11,6 +11,7 @@ import { backupStatusFiles } from "@/modules/backup/repository/backup-status";
 import { CalendarFeedSetting } from "@/modules/calendar-sync/components/calendar-feed-setting";
 import { CalendarSyncSetting } from "@/modules/calendar-sync/components/calendar-sync-setting";
 import { connectNotice } from "@/modules/calendar-sync/components/sync-notice";
+import { withReach } from "@/modules/calendar-sync/connection-reach";
 import { readConnectOutcome } from "@/modules/calendar-sync/connect-outcome";
 import { listMyCalendarConnections } from "@/modules/calendar-sync/repository/calendar-connection";
 import { calendarSyncRuntime, readyProviders } from "@/modules/calendar-sync/sync-runtime";
@@ -78,7 +79,13 @@ export default async function Page({
     ),
     searchParams,
   ]);
-  const calendarReady = readyProviders(calendarSyncRuntime());
+  const calendarRuntime = calendarSyncRuntime();
+  const calendarReady = readyProviders(calendarRuntime);
+  const reachableConnections = await withReach(
+    session.userId,
+    calendarConnections,
+    calendarRuntime,
+  );
   const calendarNotice = connectNotice(readConnectOutcome(resolvedParams.calendar));
   return (
     <div className="mx-auto w-full max-w-6xl pb-8 pt-3">
@@ -125,7 +132,7 @@ export default async function Page({
           icon="history"
         >
           <CalendarSyncSetting
-            connections={calendarConnections}
+            connections={reachableConnections}
             ready={calendarReady}
             notice={calendarNotice}
           />

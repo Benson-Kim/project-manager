@@ -7,6 +7,7 @@ vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 import {
   applyLinkChanges,
   deleteCalendarConnection,
+  findAccountCalendar,
   getConnectionForSync,
   listActiveConnections,
   listEventLinks,
@@ -23,7 +24,7 @@ const summaryRow = {
   TimeZone: "Africa/Nairobi",
   LastSyncUtc: null,
   Status: "active",
-  LastError: null,
+  LastErrorKind: null,
   CreatedAtUtc: new Date("2026-12-11T08:00:00Z"),
 };
 
@@ -34,7 +35,7 @@ const summary = {
   timeZone: "Africa/Nairobi",
   lastSync: null,
   status: "active",
-  lastError: null,
+  lastErrorKind: null,
   createdAt: "2026-12-11T08:00:00.000Z",
 };
 
@@ -57,6 +58,10 @@ describe("calendar connection repository", () => {
       sealedRefreshToken: sealed,
       calendarId: null,
       timeZone: "Africa/Nairobi",
+      emailHash: "e-hash",
+      subjectHash: "s-hash",
+      clientIdHash: "c-hash",
+      replaced: { accountEmail: "sam@example.com", emailHash: "o-hash" },
     });
     expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_Save", {
       ActorUserId: 7,
@@ -65,6 +70,11 @@ describe("calendar connection repository", () => {
       EncryptedRefreshToken: sealed,
       CalendarId: null,
       TimeZone: "Africa/Nairobi",
+      AccountEmailHash: "e-hash",
+      AccountSubjectHash: "s-hash",
+      ClientIdHash: "c-hash",
+      OtherAccountEmail: "sam@example.com",
+      OtherAccountEmailHash: "o-hash",
     });
     expect(Buffer.isBuffer(execProc.mock.calls[0]![1].EncryptedRefreshToken)).toBe(true);
     expect(saved).toEqual(summary);
@@ -78,6 +88,10 @@ describe("calendar connection repository", () => {
         sealedRefreshToken: randomBytes(16),
         calendarId: null,
         timeZone: "Mars/Olympus",
+        emailHash: "e-hash",
+        subjectHash: null,
+        clientIdHash: null,
+        replaced: null,
       }),
     ).rejects.toMatchObject({ code: "VALIDATION" });
     expect(execProc).not.toHaveBeenCalled();
@@ -85,10 +99,30 @@ describe("calendar connection repository", () => {
 
   it("deletes by id for the acting person", async () => {
     execProc.mockResolvedValue([]);
-    await deleteCalendarConnection(7, 4);
+    await deleteCalendarConnection(7, 4, "e-hash");
     expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_Delete", {
       ActorUserId: 7,
       CalendarConnectionId: 4,
+      AccountEmailHash: "e-hash",
+    });
+  });
+
+  it("finds the calendar an account already has, or none", async () => {
+    const account = {
+      provider: "icloud" as const,
+      accountEmail: "pat@example.com",
+      emailHash: "e-hash",
+      subjectHash: null,
+    };
+    execProc.mockResolvedValueOnce([{ CalendarId: "kept" }]).mockResolvedValueOnce([]);
+    expect(await findAccountCalendar(7, account)).toBe("kept");
+    expect(await findAccountCalendar(7, account)).toBeNull();
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_FindCalendar", {
+      ActorUserId: 7,
+      Provider: "icloud",
+      AccountEmail: "pat@example.com",
+      AccountEmailHash: "e-hash",
+      AccountSubjectHash: null,
     });
   });
 
@@ -108,6 +142,7 @@ describe("calendar connection repository", () => {
         LastSyncUtc: null,
         Status: "active",
         RowVer: rowVer,
+        ClientIdHash: null,
       },
     ]);
     const connection = await getConnectionForSync(7, 4);
@@ -126,6 +161,7 @@ describe("calendar connection repository", () => {
       cursor: "delta-1",
       status: "active",
       rowVer,
+      clientIdHash: null,
     });
   });
 
@@ -203,7 +239,7 @@ describe("calendar connection repository", () => {
   });
 
   it("sends link changes as one JSON list and skips an empty one", async () => {
-    await applyLinkChanges(7, 4, []);
+    await applyLinkChanges(7, 4, "cal-1", []);
     expect(execProc).not.toHaveBeenCalled();
 
     execProc.mockResolvedValue([]);
@@ -217,11 +253,12 @@ describe("calendar connection repository", () => {
       },
       { todoItemId: 12, occursAt: null, remove: true as const },
     ];
-    await applyLinkChanges(7, 4, changes);
+    await applyLinkChanges(7, 4, "cal-1", changes);
     expect(execProc).toHaveBeenCalledWith("usp_CalendarEventLink_Apply", {
       ActorUserId: 7,
       CalendarConnectionId: 4,
       Changes: JSON.stringify(changes),
+      CalendarId: "cal-1",
     });
   });
 
@@ -244,6 +281,7 @@ describe("calendar connection repository", () => {
       TimeZone: "Asia/Kathmandu",
       CalendarId: "cal-2",
       LinksBefore: null,
+      LastErrorKind: null,
     });
 
     await expect(

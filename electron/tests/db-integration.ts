@@ -2,10 +2,7 @@
  * Integration test for the desktop database host against a real SQL Server.
  * Uses a throwaway database (PM_DesktopTest_<random>) and drops it afterwards.
  *
- *   PM_TEST_SQL_HOST / PM_TEST_SQL_PORT / PM_TEST_SQL_USER / PM_TEST_SQL_PASSWORD
- *   PM_TEST_BACKUP_DIR  — folder the SQL Server service account can write to
- *
- * Run: npm run electron:test-db
+ * Run: npm run electron:test-db   (environment: db-harness.ts)
  */
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -13,30 +10,26 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ensureAdminAccount, resetAdminPassword, type Argon2Like } from "../admin-account";
-import { backupDatabase, latestBackup, restoreDatabase } from "../backup";
+import {
+  backupDatabase,
+  finishInterruptedRestore,
+  latestBackup,
+  restoreDatabase,
+  UnfinishedRestoreError,
+} from "../backup";
 import { connect, quoteName, type DbTarget } from "../db";
 import { applyDatabaseSchema, retargetDatabase, splitBatches } from "../db-apply";
 import { consoleLogger as log } from "../log";
+import { env, sqlOn, testTarget } from "./db-harness";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const argon2 = require("argon2") as Argon2Like & {
   verify(hash: string, pw: string): Promise<boolean>;
 };
 
-function env(name: string): string {
-  const v = process.env[name];
-  if (!v) throw new Error(`Set ${name}`);
-  return v;
-}
-
 const repoRoot = process.cwd(); // scripts/desktop/test-db.mjs runs from the repo root
-const target: DbTarget = {
-  host: env("PM_TEST_SQL_HOST"),
-  port: Number(env("PM_TEST_SQL_PORT")),
-  user: env("PM_TEST_SQL_USER"),
-  password: env("PM_TEST_SQL_PASSWORD"),
-  database: `PM_DesktopTest_${crypto.randomBytes(3).toString("hex")}`,
-};
+const target = testTarget(`PM_DesktopTest_${crypto.randomBytes(3).toString("hex")}`);
+const { exec, scalar } = sqlOn(target);
 const backupDir = env("PM_TEST_BACKUP_DIR");
 
 let passed = 0;
@@ -47,28 +40,10 @@ async function test(name: string, fn: () => Promise<void>) {
   console.log(`  ✔ ${name} (${Date.now() - t0} ms)`);
 }
 
-async function scalar<T>(sqlText: string): Promise<T> {
-  const pool = await connect(target, target.database, 1);
-  try {
-    const r = await pool.request().query(sqlText);
-    return Object.values(r.recordset[0] as Record<string, unknown>)[0] as T;
-  } finally {
-    await pool.close();
-  }
-}
-
-async function exec(sqlText: string, database = target.database) {
-  const pool = await connect(target, database, 1);
-  try {
-    await pool.request().batch(sqlText);
-  } finally {
-    await pool.close();
-  }
-}
-
 // Not derived from the database name: the block is re-targeted by replacing that name.
 const testLogin = `pm_app_desktoptest_${crypto.randomBytes(3).toString("hex")}`;
 const ownDb = `${target.database}_Own`;
+const goneLogin = `${testLogin}_gone`;
 
 async function main() {
   console.log(`Desktop DB integration test → ${target.host}:${target.port} / ${target.database}`);
@@ -220,6 +195,39 @@ async function main() {
       );
     });
 
+    await test("calendar leavers migration: only an active account keeps its calendar", async () => {
+      await exec(
+        `INSERT INTO auth.[User] (Username, PasswordHash, DisplayName, RoleId, IsActive, IsDeleted, CreatedBy)
+         SELECT v.Username, N'-', v.Username, (SELECT MIN(RoleId) FROM auth.Role), v.IsActive, v.IsDeleted, 0
+         FROM (VALUES (N'cal_active', 1, 0), (N'cal_inactive', 0, 0), (N'cal_deleted', 1, 1))
+              AS v (Username, IsActive, IsDeleted);
+         INSERT INTO app.CalendarConnection (UserId, Provider, EncryptedRefreshToken, TimeZone)
+         SELECT UserId, N'google', 0x01, N'Africa/Nairobi' FROM auth.[User] WHERE Username LIKE N'cal[_]%';`,
+      );
+      const migrations = path.join(dbDir, "migrations");
+      const file = (await fs.readdir(migrations)).find((f) => f.endsWith("_calendar_leavers.sql"));
+      assert.ok(file, "the migration is there");
+      const script = retargetDatabase(
+        await fs.readFile(path.join(migrations, file), "utf8"),
+        target.database,
+      );
+      for (let run = 0; run < 2; run++) {
+        for (const batch of splitBatches(script)) await exec(batch);
+      }
+      assert.equal(
+        await scalar<string>(
+          `SELECT STRING_AGG(u.Username, ',') FROM app.CalendarConnection AS c
+           JOIN auth.[User] AS u ON u.UserId = c.UserId`,
+        ),
+        "cal_active",
+      );
+      const removals =
+        "FROM audit.AuditLog WHERE EntityName = N'app.CalendarConnection' AND Action = N'Delete'";
+      assert.equal(await scalar<number>(`SELECT COUNT(*) ${removals}`), 2, "audited once each");
+      assert.equal(await scalar<number>(`SELECT COUNT(DISTINCT EntityId) ${removals}`), 2);
+      await exec("DELETE FROM app.CalendarConnection");
+    });
+
     await test("upgrade: backup first; failing migration rolls back completely", async () => {
       const upgradeDir = path.join(work, "db-upgrade");
       await fs.cp(dbDir, upgradeDir, { recursive: true });
@@ -281,7 +289,7 @@ async function main() {
         "UPDATE app.Project SET ProjectName = N'CHANGED AFTER BACKUP' WHERE ProjectId = 2",
       );
       const copy = path.join(copyDir, path.basename(backupFile));
-      await restoreDatabase(copy, { target, backupDir, log });
+      await restoreDatabase(copy, { target, backupDir, dbDir, log });
       assert.equal(
         await scalar<string>("SELECT ProjectName FROM app.Project WHERE ProjectId = 2"),
         name,
@@ -310,9 +318,10 @@ async function main() {
       const block = lines
         .slice(start, end)
         .join("\n")
-        .replaceAll("pm_app", testLogin)
-        .replaceAll("pm_web", `${testLogin}_web`)
-        .replaceAll("ProjectManager", target.database);
+        .replaceAll("$AppLogin", testLogin)
+        .replaceAll("$WebLogin", `${testLogin}_web`)
+        .replaceAll("$webPassword", "Desktop-Test-Login-0123456789")
+        .replaceAll("$Database", target.database);
       assert.ok(block.includes("DROP MEMBER") && block.includes("app_executor"));
 
       await exec(
@@ -325,6 +334,29 @@ async function main() {
       );
       await exec(block, "master");
       await exec(block, "master"); // a Repair on an already-demoted PC changes nothing
+      // A database from another PC: its web user belongs to a login that is not here.
+      const webUser = quoteName(`${testLogin}_web`);
+      await exec(
+        `CREATE LOGIN ${quoteName(goneLogin)} WITH PASSWORD = N'Desktop-Test-Login-0123456789', CHECK_POLICY = OFF`,
+        "master",
+      );
+      await exec(
+        `DROP USER ${webUser};
+         CREATE USER ${webUser} FOR LOGIN ${quoteName(goneLogin)};
+         ALTER ROLE db_datareader ADD MEMBER ${webUser};`,
+      );
+      await exec(`DROP LOGIN ${quoteName(goneLogin)}`, "master");
+      await exec(block, "master");
+      assert.equal(
+        await scalar<number>(
+          `SELECT COUNT(*) FROM sys.database_role_members m
+           JOIN sys.database_principals u ON u.principal_id = m.member_principal_id
+           JOIN sys.database_principals r ON r.principal_id = m.role_principal_id
+           WHERE u.sid = SUSER_SID(N'${testLogin}_web') AND r.name <> N'app_executor'`,
+        ),
+        0,
+        "the other PC's roles are not kept",
+      );
       assert.equal(
         await scalar<number>(`SELECT IS_SRVROLEMEMBER(N'sysadmin', N'${testLogin}')`),
         0,
@@ -380,10 +412,151 @@ async function main() {
       assert.equal(await permits("ALTER ANY DATABASE"), 0, "cannot alter other databases");
     });
 
+    const login: DbTarget = {
+      ...target,
+      user: testLogin,
+      password: "Desktop-Test-Login-0123456789",
+    };
+    const unmarkedCalendar = () =>
+      exec(
+        `DELETE FROM app.CalendarConnection;
+         INSERT INTO app.CalendarConnection (UserId, Provider, EncryptedRefreshToken, TimeZone, Status)
+         SELECT MIN(UserId), N'microsoft', 0x, N'Africa/Nairobi', N'disconnected' FROM auth.[User];
+         INSERT INTO app.CalendarConnection (UserId, Provider, EncryptedRefreshToken, TimeZone, SyncToken)
+         SELECT MIN(UserId), N'google', 0x01, N'Africa/Nairobi', N'token' FROM auth.[User];
+         INSERT INTO app.CalendarEventLink (CalendarConnectionId, TodoItemId, ExternalEventId, ETag, PushedHash)
+         SELECT SCOPE_IDENTITY(), MIN(TodoItemId), N'ev-1', N'e1', REPLICATE('a', 64) FROM app.TodoItem;`,
+      );
+    const assertMarkedAndOpen = async () => {
+      assert.equal(
+        await scalar<number>(
+          "SELECT COUNT(*) FROM app.CalendarEventLink WHERE PushedHash = REPLICATE('0', 64) AND ETag IS NULL",
+        ),
+        1,
+        "link marked",
+      );
+      assert.equal(
+        await scalar<number>("SELECT COUNT(*) FROM app.CalendarConnection WHERE SyncToken IS NULL"),
+        2,
+        "change token cleared",
+      );
+      assert.equal(
+        await scalar<string>(
+          "SELECT STRING_AGG(Status, ',') WITHIN GROUP (ORDER BY Provider) FROM app.CalendarConnection",
+        ),
+        "active,disconnected",
+        "a disconnected calendar stays disconnected",
+      );
+      assert.equal(
+        await scalar<string>("SELECT user_access_desc FROM sys.databases WHERE name = DB_NAME()"),
+        "MULTI_USER",
+      );
+      assert.equal(
+        await scalar<string>(
+          "SELECT SUSER_SNAME(owner_sid) FROM sys.databases WHERE name = DB_NAME()",
+        ),
+        testLogin,
+        "login still owns the database",
+      );
+      assert.equal(
+        await scalar<string>(
+          `SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N'${testLogin}')`,
+        ),
+        "dbo",
+        "login is still dbo",
+      );
+    };
+
+    await test("restore as the app login, its own backup: links marked, database open", async () => {
+      await unmarkedCalendar();
+      const own = await backupDatabase("manual", { target: login, backupDir, log });
+      await restoreDatabase(own.file, { target: login, backupDir, dbDir, log });
+      await assertMarkedAndOpen();
+    });
+
+    await test("a restore cut short is finished by the app login", async () => {
+      await unmarkedCalendar();
+      await exec(
+        `ALTER DATABASE ${quoteName(target.database)} SET RESTRICTED_USER WITH ROLLBACK IMMEDIATE`,
+        "master",
+      );
+      assert.equal(await finishInterruptedRestore({ target: login, dbDir, log }), true);
+      await assertMarkedAndOpen();
+    });
+
+    const webLogin = `${testLogin}_web`;
+    const web: DbTarget = { ...login, user: webLogin };
+    const assertWebLoginWorks = async () => {
+      const pool = await connect(web, web.database, 1);
+      try {
+        const { recordset } = await pool.request().query(
+          `SELECT HAS_PERMS_BY_NAME(N'dbo.usp_Project_List', N'OBJECT', N'EXECUTE') AS runs,
+                  ISNULL(HAS_PERMS_BY_NAME(N'app.Project', N'OBJECT', N'SELECT'), 0) AS reads,
+                  IS_ROLEMEMBER(N'app_executor') AS executor,
+                  IS_ROLEMEMBER(N'db_owner') AS owner`,
+        );
+        assert.deepEqual({ ...recordset[0] }, { runs: 1, reads: 0, executor: 1, owner: 0 });
+      } finally {
+        await pool.close();
+      }
+    };
+
+    await test("restore: a backup that does not know the web login or its role", async () => {
+      await exec(
+        `IF IS_ROLEMEMBER(N'app_executor', N'${webLogin}') = 1 ALTER ROLE app_executor DROP MEMBER ${quoteName(webLogin)};
+         IF DATABASE_PRINCIPAL_ID(N'${webLogin}') IS NOT NULL DROP USER ${quoteName(webLogin)};
+         IF DATABASE_PRINCIPAL_ID(N'app_executor') IS NOT NULL DROP ROLE app_executor;`,
+      );
+      const old = await backupDatabase("manual", { target: login, backupDir, log });
+      await restoreDatabase(old.file, { target: login, backupDir, dbDir, webLogin, log });
+      await assertWebLoginWorks();
+    });
+
+    await test("restore: a web user left by a login that is gone, owning a schema", async () => {
+      await exec(
+        `CREATE LOGIN ${quoteName(goneLogin)} WITH PASSWORD = N'Desktop-Test-Login-0123456789', CHECK_POLICY = OFF`,
+        "master",
+      );
+      await exec(
+        `DROP USER ${quoteName(webLogin)};
+         CREATE USER ${quoteName(webLogin)} FOR LOGIN ${quoteName(goneLogin)};
+         ALTER ROLE db_owner ADD MEMBER ${quoteName(webLogin)};
+         EXEC(N'CREATE SCHEMA web_owned AUTHORIZATION ${quoteName(webLogin)}');`,
+      );
+      const foreign = await backupDatabase("manual", { target: login, backupDir, log });
+      await exec(`DROP LOGIN ${quoteName(goneLogin)}`, "master");
+      await restoreDatabase(foreign.file, { target: login, backupDir, dbDir, webLogin, log });
+      await assertWebLoginWorks();
+      // Running it on a database that is already right changes nothing.
+      await exec(
+        `ALTER DATABASE ${quoteName(target.database)} SET RESTRICTED_USER WITH ROLLBACK IMMEDIATE`,
+        "master",
+      );
+      assert.equal(await finishInterruptedRestore({ target: login, dbDir, webLogin, log }), true);
+      await assertWebLoginWorks();
+    });
+
+    await test("restore: a web login that does not exist leaves the database closed", async () => {
+      const own = await backupDatabase("manual", { target: login, backupDir, log });
+      await assert.rejects(
+        restoreDatabase(own.file, {
+          target: login,
+          backupDir,
+          dbDir,
+          webLogin: goneLogin,
+          log,
+        }),
+        UnfinishedRestoreError,
+      );
+      assert.equal(await finishInterruptedRestore({ target: login, dbDir, webLogin, log }), true);
+      await assertWebLoginWorks();
+    });
+
     console.log(`\nAll ${passed} checks passed.`);
   } finally {
     await exec(
       `IF DB_ID(N'${ownDb}') IS NOT NULL BEGIN ALTER DATABASE ${quoteName(ownDb)} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE ${quoteName(ownDb)}; END;
+       IF SUSER_ID(N'${goneLogin}') IS NOT NULL DROP LOGIN ${quoteName(goneLogin)};
        IF SUSER_ID(N'${testLogin}_web') IS NOT NULL DROP LOGIN ${quoteName(`${testLogin}_web`)};
        IF SUSER_ID(N'${testLogin}') IS NOT NULL DROP LOGIN ${quoteName(testLogin)};`,
       "master",

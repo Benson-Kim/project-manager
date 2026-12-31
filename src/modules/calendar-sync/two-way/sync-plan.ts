@@ -6,6 +6,12 @@ import { instantToWall, wallToInstant } from "./wall-clock";
 
 /** `occursAt` is the occurrence's start on the person's wall clock (yyyy-mm-ddThh:mm:ss), null for a one-off. */
 export type EventKey = { todoItemId: number; occursAt: string | null };
+
+/** What db/restore/mark-calendar-links.sql writes into every link: the app's version wins. */
+export const RESTORED_HASH = "0".repeat(64);
+/** A restored link that was settled without writing its event, so what the event holds is unknown. */
+export const UNKNOWN_HASH = "f".repeat(64);
+
 export type EventLink = EventKey & {
   externalEventId: string;
   etag: string | null;
@@ -88,6 +94,7 @@ const sameWhen = (a: IcsWhen, b: IcsWhen) => JSON.stringify(a) === JSON.stringif
  * calendar moves the to-do, and a deletion there takes it off the planner, never deleting it.
  * Occurrence links from before the window are left alone, so history stays where it was, and so is
  * the event of an overdue to-do, which can still be moved or deleted in the calendar.
+ * After a restore the calendar is ahead of the app, so what differs is not an edit by the person.
  */
 export function planSync({
   wanted,
@@ -134,11 +141,19 @@ export function planSync({
     const change = echo ? undefined : seen;
     const existing: SavedEvent = { id: link.externalEventId, etag: link.etag };
     const appChanged = want !== undefined && want.hash !== link.pushedHash;
+    const restored = link.pushedHash === RESTORED_HASH;
 
     if (want === undefined) {
       if (link.occursAt !== null && link.occursAt.slice(0, 10) < window.from) continue;
       if (link.overdue) {
         if (change?.removed) plan.forgets.push(key);
+        // Only the date of an overdue to-do is read, too little to write its event again.
+        else if (restored)
+          plan.relinks.push({
+            key,
+            existing: { id: link.externalEventId, etag: change?.etag ?? link.etag },
+            pushedHash: UNKNOWN_HASH,
+          });
         else if (change) {
           const when = wallWhen(change.when, timeZone);
           const kept = {
@@ -167,7 +182,7 @@ export function planSync({
     if (change.removed) {
       if (appChanged) {
         plan.saves.push({ key, existing: null, event: want.event, hash: want.hash });
-        plan.movedBack.push(key);
+        if (!restored) plan.movedBack.push(key);
       } else
         plan.unplaces.push({
           key,
@@ -185,7 +200,7 @@ export function planSync({
     }
     if (appChanged) {
       plan.saves.push({ key, existing: fresh, event: want.event, hash: want.hash });
-      if (moved) plan.movedBack.push(key);
+      if (moved && !restored) plan.movedBack.push(key);
       continue;
     }
     plan.moves.push({

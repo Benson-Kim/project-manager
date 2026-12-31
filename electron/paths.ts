@@ -18,6 +18,9 @@ export const paths = {
   provisionScript: isPackaged
     ? path.join(process.resourcesPath, "setup", "provision.ps1")
     : path.join(repoRoot, "electron", "setup", "provision.ps1"),
+  stageRestoreScript: isPackaged
+    ? path.join(process.resourcesPath, "setup", "stage-restore.ps1")
+    : path.join(repoRoot, "electron", "setup", "stage-restore.ps1"),
   sqlInstaller: isPackaged
     ? path.join(process.resourcesPath, "sql-express", "SQLEXPR_x64_ENU.exe")
     : path.join(repoRoot, "installers", "sql-express", "SQLEXPR_x64_ENU.exe"),

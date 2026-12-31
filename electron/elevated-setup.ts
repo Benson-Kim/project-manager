@@ -15,6 +15,7 @@ export const SETUP_FILE_UNVERIFIED = 21;
 
 export const PROVISION_FILE = "provision.ps1";
 export const REMOVE_ALL_USERS_FILE = "remove-all-users-install.ps1";
+export const STAGE_RESTORE_FILE = "stage-restore.ps1";
 export const PUBLISHER_FILE = "publisher.cer";
 export const SQL_MEDIA_FILE = "SQLEXPR_x64_ENU.exe";
 
@@ -49,7 +50,8 @@ export interface ElevatedRun {
   allowedSids?: readonly string[];
 }
 
-const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
+// PowerShell also ends a single-quoted string at the typographic quotes U+2018 to U+201B.
+const quote = (value: string) => `'${value.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
 
 function maxBytesFor(file: SetupFile): number {
   return file.maxBytes ?? MAX_BYTES_BY_NAME[file.name] ?? 2 * 1024 * 1024;

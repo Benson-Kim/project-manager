@@ -25,6 +25,7 @@ describe("the checksums the elevated setup checks against", () => {
     for (const constant of [
       "PROVISION_FILE",
       "REMOVE_ALL_USERS_FILE",
+      "STAGE_RESTORE_FILE",
       "PUBLISHER_FILE",
       "SQL_MEDIA_FILE",
     ]) {
@@ -34,10 +35,11 @@ describe("the checksums the elevated setup checks against", () => {
     }
     expect(body).toContain('"electron", "setup", "provision.ps1"');
     expect(body).toContain('"electron", "setup", "remove-all-users-install.ps1"');
+    expect(body).toContain('"electron", "setup", "stage-restore.ps1"');
     expect(body).toContain('"build-resources", "publisher.cer"');
     expect(body).toContain("sql-express.pin.json");
     expect(builder).toMatch(
-      /from: r\("electron", "setup"\),\s*to: "setup",\s*filter: \["provision\.ps1", "remove-all-users-install\.ps1"\]/,
+      /from: r\("electron", "setup"\),\s*to: "setup",\s*filter: \["provision\.ps1", "remove-all-users-install\.ps1", "stage-restore\.ps1"\]/,
     );
     expect(builder).toContain('PUBLISHER_CER, to: "setup/publisher.cer"');
   });

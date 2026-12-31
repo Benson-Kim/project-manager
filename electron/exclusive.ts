@@ -9,6 +9,23 @@ export interface Exclusive {
   current(): Promise<void> | null;
 }
 
+/** For an action that opens its own dialogs: asked for again while open, it says so instead. */
+export function singleEntry(
+  task: () => Promise<void>,
+  busy: () => Promise<void>,
+): () => Promise<void> {
+  let running = false;
+  return async () => {
+    if (running) return busy();
+    running = true;
+    try {
+      await task();
+    } finally {
+      running = false;
+    }
+  };
+}
+
 export function createExclusive(): Exclusive {
   let tail: Promise<void> | null = null;
   return {

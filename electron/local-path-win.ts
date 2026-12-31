@@ -17,7 +17,7 @@ function powershellPath(): string {
  * Checks the Win32 drive type before stat/realpath touches a mapped network drive,
  * preventing outbound SMB/NTLM handshakes to attacker-controlled shares.
  */
-export async function isRemoteDriveWin32(driveRoot: string): Promise<boolean> {
+export async function isRemoteDriveWin32(driveRoot: string, timeoutMs = 1_500): Promise<boolean> {
   if (process.platform !== "win32") return false;
   const match = /^([A-Za-z]):/.exec(driveRoot.trim());
   if (!match) return true;
@@ -38,7 +38,7 @@ export async function isRemoteDriveWin32(driveRoot: string): Promise<boolean> {
           MODULUS_DRIVE_LETTER: letter,
         },
         windowsHide: true,
-        timeout: 1_500,
+        timeout: timeoutMs,
       },
     );
     const kind = stdout.trim();

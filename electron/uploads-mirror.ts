@@ -122,6 +122,20 @@ export async function restoreUploads(sources: string[], uploadsDir: string): Pro
   return { copied, damaged: unrestored };
 }
 
+/**
+ * Whether an attachment's file is in the uploads folder, as the app would open it: a regular
+ * file in its own shard folders, no link anywhere on the way. Its bytes are not read.
+ */
+export async function isStored(uploadsDir: string, hash: string): Promise<boolean> {
+  if (!HASH.test(hash)) return false;
+  let current = uploadsDir;
+  for (const part of [hash.slice(0, 2), hash.slice(2, 4)]) {
+    current = path.join(current, part);
+    if (!(await lstatOrNull(current))?.isDirectory()) return false;
+  }
+  return (await lstatOrNull(path.join(current, hash)))?.isFile() ?? false;
+}
+
 async function subdirs(dir: string): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   return entries

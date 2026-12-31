@@ -44,6 +44,20 @@ describe("calendarClients", () => {
     });
   });
 
+  it("stops a release that has a Google client without its secret", () => {
+    expect(() =>
+      calendarClients({ PM_VERSION: "1.2.3", PM_CALENDAR_GOOGLE_CLIENT_ID: googleId }),
+    ).toThrow(/needs PM_CALENDAR_GOOGLE_CLIENT_SECRET/);
+    expect(
+      calendarClients({
+        PM_VERSION: "1.2.3",
+        PM_CALENDAR_GOOGLE_CLIENT_ID: googleId,
+        PM_CALENDAR_GOOGLE_CLIENT_SECRET: secret,
+      }),
+    ).toMatchObject({ googleClientId: googleId, googleClientSecret: secret });
+    expect(calendarClients({ PM_VERSION: "1.2.3" })).toMatchObject({ googleClientId: "" });
+  });
+
   it("refuses a secret without its client", () => {
     expect(() => calendarClients({ PM_CALENDAR_GOOGLE_CLIENT_SECRET: secret })).toThrow(
       /without PM_CALENDAR_GOOGLE_CLIENT_ID/,

@@ -44,7 +44,7 @@ describe("iCloud addresses", () => {
       )
       .mockResolvedValueOnce(redirect("http://169.254.169.254/latest/"));
     const port = icloudCalendar(fetchImpl, credentials(), "Africa/Nairobi");
-    await expect(port.ensureCalendar(null)).rejects.toMatchObject({ kind: "rejected" });
+    await expect(port.ensureCalendar(null)).rejects.toMatchObject({ kind: "unreachable" });
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     expect(fetchImpl.mock.calls[1][0]).toBe("https://p07-caldav.icloud.com/");
     expect(fetchImpl.mock.calls[2][0]).toBe("https://p07-caldav.icloud.com/77/principal/");
@@ -60,7 +60,7 @@ describe("iCloud addresses", () => {
       .fn()
       .mockImplementation(async () => redirect("https://caldav.icloud.com/loop/"));
     const port = icloudCalendar(fetchImpl, credentials(), "UTC");
-    await expect(port.ensureCalendar(null)).rejects.toMatchObject({ kind: "rejected" });
+    await expect(port.ensureCalendar(null)).rejects.toMatchObject({ kind: "unreachable" });
     expect(fetchImpl).toHaveBeenCalledTimes(MAX_REDIRECTS + 1);
   });
 });
@@ -171,10 +171,10 @@ describe("iCloud changes", () => {
         { id: "https://p07-caldav.icloud.com/77/calendars/other/x.ics", etag: null },
         event,
       ),
-    ).rejects.toMatchObject({ kind: "rejected" });
+    ).rejects.toMatchObject({ kind: "item" });
     await expect(
       port.deleteEvent(calendar, { id: "https://example.net/x.ics", etag: null }),
-    ).rejects.toMatchObject({ kind: "rejected" });
+    ).rejects.toMatchObject({ kind: "item" });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

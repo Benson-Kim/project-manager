@@ -14,7 +14,8 @@ export type ButtonSize = "default" | "mini";
 
 const base =
   "inline-flex items-center justify-center gap-2 rounded-md font-medium cursor-pointer print:hidden " +
-  "transition-colors duration-(--duration-fast) disabled:pointer-events-none disabled:opacity-50";
+  "transition-colors duration-(--duration-fast) disabled:pointer-events-none disabled:opacity-50 " +
+  "aria-disabled:pointer-events-none aria-disabled:opacity-50";
 
 const sizes: Record<ButtonSize, string> = {
   default: "min-h-control px-3 text-sm sm:whitespace-nowrap",

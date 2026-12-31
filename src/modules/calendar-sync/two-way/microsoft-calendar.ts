@@ -3,6 +3,7 @@ import { type IcsWhen, nextDay } from "../ics";
 import {
   CALENDAR_NAME,
   CalendarError,
+  type CalendarErrorKind,
   type CalendarPort,
   type CalendarRequest,
   MAX_PAGES,
@@ -15,6 +16,7 @@ import {
   utcInstant,
 } from "./calendar-port";
 import type { FetchLike } from "./oauth-client";
+import { createPace, type Pace } from "./pacing";
 
 const GRAPH_ORIGIN = "https://graph.microsoft.com";
 const API = `${GRAPH_ORIGIN}/v1.0`;
@@ -41,7 +43,7 @@ const calendarSchema = z.object({ id: z.string().min(1) });
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success)
-    throw new CalendarError("unavailable", "The calendar sent an unexpected answer.");
+    throw new CalendarError("unreachable", "The calendar sent an unexpected answer.");
   return result.data;
 }
 
@@ -50,10 +52,10 @@ export function graphLink(link: string): string {
   try {
     url = new URL(link);
   } catch {
-    throw new CalendarError("rejected", "The calendar sent a link that is not allowed.");
+    throw new CalendarError("unreachable", "The calendar sent a link that is not allowed.");
   }
   if (url.origin !== GRAPH_ORIGIN || url.username || url.password) {
-    throw new CalendarError("rejected", "The calendar sent a link that is not allowed.");
+    throw new CalendarError("unreachable", "The calendar sent a link that is not allowed.");
   }
   return url.href;
 }
@@ -95,9 +97,13 @@ function changeOf(item: z.infer<typeof eventSchema>): RemoteChange {
     : { id: item.id, removed: true };
 }
 
-export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): CalendarPort {
+export function microsoftCalendar(
+  fetchImpl: FetchLike,
+  accessToken: string,
+  { pace = createPace() }: { pace?: Pace } = {},
+): CalendarPort {
   const call = (url: string, request: CalendarRequest) =>
-    calendarFetch(fetchImpl, accessToken, url, request);
+    calendarFetch(fetchImpl, accessToken, url, request, pace);
 
   async function saved(url: string, request: CalendarRequest) {
     const event = parse(eventSchema, await calendarJson(await call(url, request)));
@@ -121,7 +127,11 @@ export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): Ca
     return page.value[0]?.id ?? null;
   }
 
-  async function readPages(firstUrl: string, onPage: (page: z.infer<typeof pageSchema>) => void) {
+  async function readPages(
+    firstUrl: string,
+    onPage: (page: z.infer<typeof pageSchema>) => void,
+    overflow: CalendarErrorKind = "unreachable",
+  ) {
     let url = firstUrl;
     for (let page = 0; page < MAX_PAGES; page += 1) {
       const body = parse(
@@ -133,7 +143,7 @@ export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): Ca
       if (!body["@odata.nextLink"]) return null;
       url = graphLink(body["@odata.nextLink"]);
     }
-    throw new CalendarError("unavailable", "The calendar sent more changes than one sync reads.");
+    throw new CalendarError(overflow, "The calendar sent more changes than one sync reads.");
   }
 
   return {
@@ -149,6 +159,7 @@ export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): Ca
       const created = await call(`${API}/me/calendars`, {
         method: "POST",
         body: { name: CALENDAR_NAME },
+        once: true,
       });
       return parse(calendarSchema, await calendarJson(created)).id;
     },
@@ -165,11 +176,16 @@ export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): Ca
         ? graphLink(cursor.slice(separator + 1))
         : `${API}/me/calendars/${encodeURIComponent(calendarId)}/calendarView/delta?${query}`;
       const changes: RemoteChange[] = [];
-      const deltaLink = await readPages(first, (page) => {
-        changes.push(...page.value.map(changeOf));
-      });
+      // Read afresh rather than be stuck behind a cursor whose changes no longer fit.
+      const deltaLink = await readPages(
+        first,
+        (page) => {
+          changes.push(...page.value.map(changeOf));
+        },
+        sameWindow ? "cursor-expired" : "unreachable",
+      );
       if (!deltaLink)
-        throw new CalendarError("unavailable", "The calendar did not finish its list of changes.");
+        throw new CalendarError("unreachable", "The calendar did not finish its list of changes.");
       return { changes, cursor: `${window.from}|${deltaLink}`, full: !sameWindow };
     },
 
@@ -190,6 +206,7 @@ export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): Ca
       if (earlier) return update(earlier, null, event);
       return saved(`${API}/me/calendars/${encodeURIComponent(calendarId)}/events`, {
         method: "POST",
+        once: true,
         body: {
           ...eventBody(event),
           singleValueExtendedProperties: [{ id: EVENT_KEY, value: key }],

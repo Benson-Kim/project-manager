@@ -2,7 +2,11 @@ import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const saveCalendarConnection = vi.hoisted(() => vi.fn());
-vi.mock("../repository/calendar-connection", () => ({ saveCalendarConnection }));
+const listMyCalendarConnections = vi.hoisted(() => vi.fn());
+vi.mock("../repository/calendar-connection", () => ({
+  listMyCalendarConnections,
+  saveCalendarConnection,
+}));
 
 const exchangeCode = vi.hoisted(() => vi.fn());
 vi.mock("../two-way/oauth-client", async (importOriginal) => ({
@@ -10,15 +14,17 @@ vi.mock("../two-way/oauth-client", async (importOriginal) => ({
   exchangeCode,
 }));
 
-const accountEmail = vi.hoisted(() => vi.fn());
-vi.mock("../two-way/account-email", () => ({ accountEmail }));
+const signedInAccount = vi.hoisted(() => vi.fn());
+vi.mock("../two-way/account-email", () => ({ signedInAccount }));
 
 vi.mock("../two-way/person-time-zone", () => ({
   personTimeZone: () => Promise.resolve("Asia/Kathmandu"),
 }));
 
+import { holdOff, isHeld } from "../holds";
 import { finishCalendarConnect } from "../finish-connect";
 import { calendarSyncRuntime } from "../sync-runtime";
+import { accountHashes, clientIdHash } from "../two-way/account-identity";
 import { OAuthError } from "../two-way/oauth-client";
 import { PENDING_TTL_MS, sealPending } from "../two-way/pending-authorization";
 
@@ -69,8 +75,9 @@ beforeEach(() => {
     refreshToken: refresh,
     expiresInSeconds: 3600,
   });
-  accountEmail.mockResolvedValue("pat@example.com");
+  signedInAccount.mockResolvedValue({ email: "pat@example.com", subject: "g-1" });
   saveCalendarConnection.mockResolvedValue({ calendarConnectionId: 9 });
+  listMyCalendarConnections.mockResolvedValue([]);
 });
 
 describe("finishing a calendar sign-in", () => {
@@ -83,7 +90,7 @@ describe("finishing a calendar sign-in", () => {
       { clientId: "google-client", clientSecret: null },
       { code: "returned-code", verifier, redirectUri: REDIRECT },
     );
-    expect(accountEmail).toHaveBeenCalledWith(
+    expect(signedInAccount).toHaveBeenCalledWith(
       fetchImpl,
       "google",
       expect.objectContaining({ clientId: "google-client" }),
@@ -100,6 +107,10 @@ describe("finishing a calendar sign-in", () => {
     expect(saved.sealedRefreshToken.toString("utf8")).not.toContain(refresh);
     const { cipher } = calendarSyncRuntime();
     expect(cipher!.open(saved.sealedRefreshToken, { userId: 3, purpose: "google" })).toBe(refresh);
+    expect(saved).toMatchObject(
+      accountHashes(cipher!, "google", { email: "pat@example.com", subject: "g-1" }),
+    );
+    expect(saved.clientIdHash).toBe(clientIdHash("google-client"));
   });
 
   it("is not set up without a token key", async () => {
@@ -154,21 +165,74 @@ describe("finishing a calendar sign-in", () => {
       expiresInSeconds: 3600,
     });
     await expect(finish()).resolves.toBe("refused");
-    expect(accountEmail).not.toHaveBeenCalled();
+    expect(signedInAccount).not.toHaveBeenCalled();
+    expect(saveCalendarConnection).not.toHaveBeenCalled();
+  });
+
+  it("hands over the hash of the address connected until now, for this provider only", async () => {
+    listMyCalendarConnections.mockResolvedValue([
+      { provider: "microsoft", accountEmail: "pat@work.example" },
+      { provider: "google", accountEmail: "sam@example.com" },
+    ]);
+
+    await finish();
+
+    const { emailHash } = accountHashes(calendarSyncRuntime().cipher!, "google", {
+      email: "sam@example.com",
+      subject: null,
+    });
+    expect(saveCalendarConnection.mock.calls[0][1].replaced).toEqual({
+      accountEmail: "sam@example.com",
+      emailHash,
+    });
+  });
+
+  it.each([
+    ["the same account", 9, "connected"],
+    ["another account", 12, "connected-other"],
+  ] as const)("says whether %s was signed in to again", async (_name, saved, outcome) => {
+    listMyCalendarConnections.mockResolvedValue([
+      { calendarConnectionId: 9, provider: "google", accountEmail: "sam@example.com" },
+    ]);
+    saveCalendarConnection.mockResolvedValue({ calendarConnectionId: saved });
+
+    await expect(finish()).resolves.toBe(outcome);
+  });
+
+  it("says so and keeps nothing when the calendar permission was left off", async () => {
+    exchangeCode.mockResolvedValue({
+      accessToken: randomBytes(16).toString("base64url"),
+      refreshToken: refresh,
+      expiresInSeconds: 3600,
+      scope: "openid https://www.googleapis.com/auth/userinfo.email",
+    });
+    await expect(finish()).resolves.toBe("no-access");
     expect(saveCalendarConnection).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["rejected", "refused"],
-    ["unavailable", "unavailable"],
+    ["signin", "refused"],
+    ["refused", "refused"],
+    ["setup", "not-set-up"],
+    ["busy", "unavailable"],
+    ["unreachable", "unavailable"],
   ] as const)("maps a %s provider answer to %s", async (kind, outcome) => {
     exchangeCode.mockRejectedValue(new OAuthError(kind, "no"));
     await expect(finish()).resolves.toBe(outcome);
     expect(saveCalendarConnection).not.toHaveBeenCalled();
   });
 
+  it("drops the wait the provider asked for before this sign-in", async () => {
+    const now = new Date();
+    holdOff(9, new OAuthError("busy", "429", 600_000), now);
+
+    await finish();
+
+    expect(isHeld(9, now)).toBe(false);
+  });
+
   it("maps an unreadable account to refused", async () => {
-    accountEmail.mockRejectedValue(new OAuthError("rejected", "no"));
+    signedInAccount.mockRejectedValue(new OAuthError("refused", "no"));
     await expect(finish()).resolves.toBe("refused");
     expect(saveCalendarConnection).not.toHaveBeenCalled();
   });

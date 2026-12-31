@@ -4,17 +4,22 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { action } from "@/lib/action";
 import { AppError } from "@/lib/errors";
+import { calendarSyncFaults } from "@/lib/messages/calendar";
+import { calendarSync } from "@/lib/messages/projects";
 import { safeErrorMeta } from "@/lib/log";
 import { takeUserSlot } from "@/lib/rate-limit";
+import { saveConnectedAccount } from "../connect-account";
 import {
+  type ConnectionForSync,
   deleteCalendarConnection,
+  findAccountCalendar,
   getConnectionForSync,
   listMyCalendarConnections,
-  saveCalendarConnection,
 } from "../repository/calendar-connection";
 import { queueOwnCalendarSync } from "../own-calendars";
 import { syncConnection } from "../sync-connection";
 import { calendarSyncRuntime, readyProviders } from "../sync-runtime";
+import { accountHashes } from "../two-way/account-identity";
 import { CalendarError } from "../two-way/calendar-port";
 import { icloudCalendar } from "../two-way/icloud-calendar";
 import { authorizeUrl, revokeAtProvider } from "../two-way/oauth-client";
@@ -45,6 +50,13 @@ const icloudInput = z
   .strict();
 
 const notSetUp = { outcome: "not-set-up", message: NOT_SET_UP_MESSAGE } as const;
+
+function icloudFailure({ kind }: CalendarError): string {
+  if (kind === "signin") return ICLOUD_REFUSED;
+  if (kind === "refused" || kind === "item") return calendarSyncFaults.refused("iCloud");
+  if (kind === "full") return calendarSyncFaults.full("iCloud");
+  return calendarSync.twoWay.connectUnavailable;
+}
 
 function readyRuntime(provider: (typeof CALENDAR_PROVIDERS)[number]) {
   const runtime = calendarSyncRuntime();
@@ -77,6 +89,9 @@ export const startCalendarConnectAction = action({
     const redirectUri = runtime?.config.redirectUris[provider];
     if (!runtime || !client || !redirectUri) return notSetUp;
     const { cipher } = runtime;
+    const connected = (await listMyCalendarConnections(ctx.session.userId)).find(
+      (connection) => connection.provider === provider,
+    );
     const pkce = createPkcePair();
     const state = randomUrlToken();
     const sealed = sealPending(cipher, ctx.session.userId, {
@@ -93,7 +108,12 @@ export const startCalendarConnectAction = action({
       path: "/",
       maxAge: PENDING_TTL_MS / 1000,
     });
-    const url = authorizeUrl(provider, client, { redirectUri, state, challenge: pkce.challenge });
+    const url = authorizeUrl(provider, client, {
+      redirectUri,
+      state,
+      challenge: pkce.challenge,
+      loginHint: connected?.accountEmail,
+    });
     return { outcome: "redirect", url } as const;
   },
 });
@@ -112,30 +132,50 @@ export const connectIcloudAction = action({
     }
     const timeZone = await personTimeZone();
     const port = icloudCalendar(fetch, input, timeZone);
+    const account = { email: input.appleId, subject: null };
+    const known = await findAccountCalendar(ctx.session.userId, {
+      provider: "icloud",
+      accountEmail: account.email,
+      ...accountHashes(runtime.cipher, "icloud", account),
+    });
     let calendarId: string;
     try {
-      calendarId = await port.ensureCalendar(null);
+      calendarId = await port.ensureCalendar(known);
     } catch (err) {
-      if (err instanceof CalendarError && err.kind === "rejected") {
-        return { outcome: "refused", message: ICLOUD_REFUSED } as const;
-      }
-      throw err;
+      if (!(err instanceof CalendarError)) throw err;
+      return { outcome: "refused", message: icloudFailure(err) } as const;
     }
-    const connection = await saveCalendarConnection(ctx.session.userId, {
+    const saved = await saveConnectedAccount(ctx.session.userId, runtime.cipher, {
       provider: "icloud",
-      accountEmail: input.appleId,
-      sealedRefreshToken: runtime.cipher.seal(input.appPassword, {
-        userId: ctx.session.userId,
-        purpose: "icloud",
-      }),
+      account,
+      secret: input.appPassword,
+      clientId: null,
       calendarId,
       timeZone,
     });
-    return { outcome: "connected", connection } as const;
+    return { outcome: "connected", ...saved } as const;
   },
 });
 
-/** Withdraws the app's access at the provider where it offers that, then forgets the connection. */
+/** `failed` when the provider offers to withdraw access and this did not manage it. */
+type Revocation = "done" | "failed" | "not-offered";
+
+async function revoke(connection: ConnectionForSync): Promise<Revocation> {
+  const { provider, userId, sealedRefreshToken } = connection;
+  const { cipher } = calendarSyncRuntime();
+  if (provider === "icloud") return "not-offered";
+  if (!cipher) return "failed";
+  try {
+    const grant = cipher.open(sealedRefreshToken, { userId, purpose: provider });
+    const answer = await revokeAtProvider(fetch, provider, grant);
+    return answer === "revoked" ? "done" : "not-offered";
+  } catch (err) {
+    console.warn("calendar-sync.revoke failed", safeErrorMeta(err));
+    return "failed";
+  }
+}
+
+/** Withdraws the app's access at the provider where it offers that, then drops the sign-in. */
 export const deleteCalendarConnectionAction = action({
   name: "calendar-sync.deleteConnection",
   schema: byId,
@@ -144,19 +184,16 @@ export const deleteCalendarConnectionAction = action({
   handler: async (input, ctx) => {
     const userId = ctx.session.userId;
     const connection = await getConnectionForSync(userId, input.calendarConnectionId);
+    const revocation = await revoke(connection);
     const { cipher } = calendarSyncRuntime();
-    if (cipher && connection.provider !== "icloud") {
-      try {
-        const grant = cipher.open(connection.sealedRefreshToken, {
-          userId: connection.userId,
-          purpose: connection.provider,
-        });
-        await revokeAtProvider(fetch, connection.provider, grant);
-      } catch (err) {
-        console.warn("calendar-sync.revoke failed", safeErrorMeta(err));
-      }
-    }
-    await deleteCalendarConnection(userId, input.calendarConnectionId);
+    const hashes =
+      cipher &&
+      accountHashes(cipher, connection.provider, {
+        email: connection.accountEmail,
+        subject: null,
+      });
+    await deleteCalendarConnection(userId, input.calendarConnectionId, hashes?.emailHash ?? null);
+    return { revocation };
   },
 });
 
